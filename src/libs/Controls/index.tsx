@@ -25,7 +25,7 @@ import {
     useSlotContributions
 } from '../react/context'
 import styles from '../styles/controls.module.scss'
-import type { PlayerControlsConfig } from '../types'
+import type { CluoubVideoProps, PlayerControlsConfig } from '../types'
 import { isStreamingSource, resolveSource } from '../utils/source'
 import { formatTime } from '../utils/time'
 import Progress from './Process'
@@ -76,10 +76,12 @@ const resolveControlsConfig = (controls: boolean | PlayerControlsConfig | undefi
 export const Controls = ({
     player,
     controls,
+    fullscreen,
     thumbnail
 }: {
     player: PlayerInstance
     controls?: boolean | PlayerControlsConfig
+    fullscreen?: CluoubVideoProps['fullscreen']
     thumbnail?: import('../types').ThumbnailConfig
 }) => {
     const {
@@ -90,7 +92,7 @@ export const Controls = ({
         volume,
         playbackRate,
         isPip,
-        isFullscreen,
+        isFullscreen: nativeFullscreen,
         buffered,
         bufferedRanges,
         isLoop,
@@ -99,6 +101,7 @@ export const Controls = ({
         qualities
     } = useStore(player.store)
     const icons = usePlayerIcons()
+    const isFullscreen = fullscreen?.active ?? nativeFullscreen
     const screenMode = usePlayerViewState((state) => state.screenMode)
     const viewStore = usePlayerViewStore()
     const {
@@ -345,7 +348,7 @@ export const Controls = ({
                     {cfg.fullscreen && (
                         <button
                             className={styles.iconBtn}
-                            onClick={toggleFullscreen}
+                            onClick={fullscreen?.toggle ?? toggleFullscreen}
                             aria-label={isFullscreen ? '退出全屏' : '全屏'}
                         >
                             {isFullscreen

@@ -5,6 +5,7 @@ export function useControlMenu() {
     const [open, setOpen] = useState(false)
     const root = useRef<HTMLDivElement>(null)
     const trigger = useRef<HTMLButtonElement>(null)
+    const touch = useRef(false)
     const focusTarget = useRef<'selected' | 'last' | null>(null)
     const items = useCallback(
         () =>
@@ -22,6 +23,16 @@ export function useControlMenu() {
     useEffect(() => {
         if (open && focusTarget.current) focusItem()
     }, [open, focusItem])
+    useEffect(() => {
+        if (!open) return
+        const menu = root.current!
+        // 触摸画面不会产生 mouseleave，部分浏览器点击按钮也不会转移焦点。
+        const outside = (event: PointerEvent) => {
+            if (event.pointerType === 'touch' && !menu.contains(event.target as Node)) setOpen(false)
+        }
+        menu.ownerDocument.addEventListener('pointerdown', outside, true)
+        return () => menu.ownerDocument.removeEventListener('pointerdown', outside, true)
+    }, [open])
 
     const enter = (last = false) => {
         focusTarget.current = last ? 'last' : 'selected'
@@ -56,7 +67,12 @@ export function useControlMenu() {
         wrapper: {
             ref: root,
             onKeyDown,
-            onMouseEnter: () => setOpen(true),
+            onPointerEnter: (event: React.PointerEvent) => {
+                touch.current = event.pointerType === 'touch'
+            },
+            onMouseEnter: () => {
+                if (!touch.current) setOpen(true)
+            },
             onMouseLeave: () => {
                 if (!root.current?.querySelector('[role="menu"] :focus-visible')) setOpen(false)
             },
@@ -69,6 +85,7 @@ export function useControlMenu() {
             'aria-expanded': open,
             onClick: (event: MouseEvent<HTMLButtonElement>) => {
                 if (!event.detail) enter()
+                else if (touch.current) setOpen(!open)
                 else setOpen(true)
             }
         }

@@ -1,22 +1,30 @@
 $primary: var(--cluoub-accent, var(--theme-color, var(--color-primary, #35ddd8)));
 /* 控制栏容器 */
 .controlsLayer {
+  --controls-bottom: 12px;
+  container-type: inline-size;
   position: absolute;
   bottom: 0;
   left: 0;
   width: 100%;
-  padding: 0 0 12px; /* 底部留空，增加悬浮感 */
+  padding: 0 0 var(--controls-bottom);
   background: linear-gradient(to top, rgba(0,0,0,0.85) 0%, rgba(0,0,0,0.5) 40%, transparent 100%);
   z-index: 20;
 
   /* 动效：滑入滑出 */
   //opacity: 0;
-  transform: translateY(64px);
+  transform: translateY(calc(52px + var(--controls-bottom)));
   transition: opacity 0.3s ease, transform 0.3s ease;
   //pointer-events: none; /* 隐藏时不可点 */
   .buttonsRow {
     opacity: 0;
     pointer-events: none; /* 隐藏时不可点 */
+  }
+
+  [data-fullscreen='true'] > & {
+    --controls-bottom: max(12px, env(safe-area-inset-bottom, 0px));
+    padding-left: env(safe-area-inset-left, 0px);
+    padding-right: env(safe-area-inset-right, 0px);
   }
 
   &.visible {
@@ -181,10 +189,18 @@ $primary: var(--cluoub-accent, var(--theme-color, var(--color-primary, #35ddd8))
     }
   }
 
-  /* 悬停展开逻辑 */
-  &:hover .volumeSlider,
-  .volumeSlider:hover {
-    width: 90px;
+  /* 触屏点静音时不要因模拟悬停挤动整排按钮。 */
+  @media (hover: none), (pointer: coarse) {
+    .volumeSlider {
+      display: none;
+    }
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    &:hover .volumeSlider,
+    .volumeSlider:focus-within {
+      width: 90px;
+    }
   }
 }
 
@@ -350,23 +366,80 @@ $primary: var(--cluoub-accent, var(--theme-color, var(--color-primary, #35ddd8))
   }
 }
 
-@media (max-width: 390px) {
+/* 以播放器实际可用宽度排版，兼顾嵌入栏、小窗和横屏安全区。 */
+@container (max-width: 719px) {
   .buttonsRow {
     padding-inline: 6px;
+    gap: 4px;
   }
 
   .leftGroup,
   .rightGroup {
-    gap: 4px;
+    gap: clamp(2px, 8cqi - 40px, 12px);
+  }
+
+  .leftGroup {
     min-width: 0;
   }
 
   .timeDisplay {
-    font-size: 11px;
+    display: flex;
+    flex-wrap: wrap;
+    font-size: 12px;
+    line-height: 16px;
+
+    .separator {
+      margin-inline: 2px;
+    }
   }
 
-  .volumeSlider {
-    display: none !important;
+  .speedBtn {
+    min-height: 36px;
+    padding-inline: 4px;
+  }
+
+  /* 有鼠标的窄窗保留音量调节，浮在按钮上方，不占据一行中的宽度。 */
+  .volumeBox .volumeSlider {
+    position: absolute;
+    z-index: 40;
+    bottom: 100%;
+    left: 50%;
+    transform: translateX(-50%);
+    height: 36px;
+    border-radius: 8px;
+    background: rgba(28, 28, 30, 0.95);
+    transition: none;
+  }
+}
+
+@container (min-width: 360px) and (max-width: 519px) {
+  .leftGroup,
+  .rightGroup {
+    gap: clamp(2px, 10cqi - 34px, 12px);
+  }
+}
+
+@container (max-width: 359px) {
+  .buttonsRow {
+    padding-inline: 4px;
+  }
+
+  .leftGroup,
+  .rightGroup {
+    gap: 1px;
+  }
+
+  .iconBtn {
+    padding-inline: 6px;
+  }
+
+  .speedBtn {
+    min-width: 40px;
+    font-size: 12px;
+  }
+
+  .timeDisplay {
+    font-size: 11px;
   }
 }
 

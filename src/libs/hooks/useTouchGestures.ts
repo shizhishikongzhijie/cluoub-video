@@ -9,8 +9,7 @@ export interface GestureFeedback {
     progress?: number
 }
 
-const HORIZONTAL_THRESHOLD = 10 // 判定为横向拖动的最小位移(px)
-const VERTICAL_THRESHOLD = 10 // 判定为纵向拖动的最小位移(px)
+const DRAG_THRESHOLD = 10
 const SEEK_PER_PX = 0.15 // 每像素横向位移对应的秒数
 const VOLUME_PER_PX = 1 / 200 // 每像素纵向位移对应的音量变化
 const DOUBLE_TAP_DELAY = 300 // 双击判定窗口(ms)
@@ -21,20 +20,28 @@ type Direction = 'none' | 'horizontal' | 'vertical'
 /**
  * 移动端触摸手势。
  * - 横向滑动：拖动进度（松手后 seek）
- * - 纵向滑动：调整音量
+ * - 纵向滑动：普通页面滚动，全屏调整音量
  * - 双击屏幕左/右侧：快退 / 快进 10s
  *
  * 返回 feedback 供 UI 层渲染浮层提示。
  */
-export const useTouchGestures = (containerRef: React.RefObject<HTMLElement | null>, player: PlayerInstance | null) => {
-    const [feedback, setFeedback] = useState<GestureFeedback | null>(null)
-    // 用 ref 持有定时器与手势上下文，避免重渲染
-    const feedbackTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
-    const lastTapRef = useRef<{ time: number; x: number }>({ time: 0, x: 0 })
+export const useTouchGestures = (player: PlayerInstance, fullscreen: boolean, onTap: () => void) => {
+    const surface = useRef<HTMLDivElement>(null)
+    const [feedback, showFeedback] = useState<GestureFeedback | null>(null)
+    useEffect(() => {
+        if (!feedback) return
+        const timer = setTimeout(() => showFeedback(null), 600)
+        return () => clearTimeout(timer)
+    }, [feedback])
+    const tap = useRef(onTap)
+    useEffect(() => {
+        tap.current = onTap
+    }, [onTap])
 
     useEffect(() => {
-        const el = containerRef.current
-        if (!el || !player) return
+        // 仅监听画面，控制栏、弹幕输入和插件上的触摸由各自控件处理。
+        const el = surface.current!
+        let pendingTap: { timer: ReturnType<typeof setTimeout>; left: boolean } | null = null
 
         let startX = 0
         let startY = 0
@@ -42,51 +49,50 @@ export const useTouchGestures = (containerRef: React.RefObject<HTMLElement | nul
         let startVolume = 1
         let direction: Direction = 'none'
         let pendingSeek: number | null = null
-        let isGesture = false // 是否已进入滑动手势（用于区分点击）
+        let tracking = false
 
-        const showFeedback = (fb: GestureFeedback) => {
-            setFeedback(fb)
-            if (feedbackTimer.current) clearTimeout(feedbackTimer.current)
-            feedbackTimer.current = setTimeout(() => setFeedback(null), 600)
+        const cancelTap = () => {
+            if (pendingTap) clearTimeout(pendingTap.timer)
+            pendingTap = null
+        }
+        const cancel = () => {
+            tracking = false
+            cancelTap()
         }
 
         const onTouchStart = (e: TouchEvent) => {
-            if (e.touches.length !== 1) return
+            if (e.touches.length !== 1) return cancel()
             const t = e.touches[0]
             startX = t.clientX
             startY = t.clientY
             direction = 'none'
             pendingSeek = null
-            isGesture = false
+            tracking = true
             const s = player.store.getState()
             startTime = s.currentTime
             startVolume = s.isMuted ? 0 : s.volume
         }
 
         const onTouchMove = (e: TouchEvent) => {
-            if (e.touches.length !== 1) return
+            if (!tracking || e.touches.length !== 1) return cancel()
             const t = e.touches[0]
             const dx = t.clientX - startX
             const dy = t.clientY - startY
 
             // 首次确定主方向
             if (direction === 'none') {
-                if (Math.abs(dx) > HORIZONTAL_THRESHOLD && Math.abs(dx) > Math.abs(dy)) {
-                    direction = 'horizontal'
-                    isGesture = true
-                } else if (Math.abs(dy) > VERTICAL_THRESHOLD && Math.abs(dy) > Math.abs(dx)) {
-                    direction = 'vertical'
-                    isGesture = true
-                } else {
-                    return
-                }
+                if (Math.max(Math.abs(dx), Math.abs(dy)) <= DRAG_THRESHOLD) return
+                cancelTap()
+                direction = Math.abs(dx) > Math.abs(dy) ? 'horizontal' : 'vertical'
+                if (direction === 'vertical' && !fullscreen) return cancel()
             }
 
-            e.preventDefault()
+            if (e.cancelable) e.preventDefault()
             const { duration } = player.store.getState()
 
             if (direction === 'horizontal') {
-                const target = Math.max(0, Math.min(duration || 0, startTime + dx * SEEK_PER_PX))
+                if (!Number.isFinite(duration) || duration <= 0) return
+                const target = Math.max(0, Math.min(duration, startTime + dx * SEEK_PER_PX))
                 pendingSeek = target
                 const delta = target - startTime
                 const sign = delta >= 0 ? '+' : '-'
@@ -99,50 +105,54 @@ export const useTouchGestures = (containerRef: React.RefObject<HTMLElement | nul
             }
         }
 
-        const onTouchEnd = () => {
-            if (direction === 'horizontal' && pendingSeek != null) {
-                player.seek(pendingSeek)
+        const onTouchEnd = (e: TouchEvent) => {
+            if (!tracking || e.touches.length) return cancel()
+            tracking = false
+            // 阻止同一触摸再合成鼠标 click / dblclick，误切播放或退出全屏。
+            if (e.cancelable) e.preventDefault()
+            if (direction !== 'none') {
+                if (pendingSeek !== null) player.seek(pendingSeek)
+                return
             }
-
-            // 双击检测（仅当未进入滑动手势时）
-            if (!isGesture) {
-                const now = Date.now()
-                const last = lastTapRef.current
-                const rect = el.getBoundingClientRect()
-                const isLeft = startX - rect.left < rect.width / 2
-                if (now - last.time < DOUBLE_TAP_DELAY) {
-                    const { currentTime, duration } = player.store.getState()
-                    if (isLeft) {
-                        const target = Math.max(0, currentTime - DOUBLE_TAP_SEEK)
-                        player.seek(target)
-                        showFeedback({ type: 'seek', text: `-${DOUBLE_TAP_SEEK}s` })
-                    } else {
-                        const target = Math.min(duration || 0, currentTime + DOUBLE_TAP_SEEK)
-                        player.seek(target)
-                        showFeedback({ type: 'seek', text: `+${DOUBLE_TAP_SEEK}s` })
-                    }
-                    lastTapRef.current = { time: 0, x: 0 }
-                } else {
-                    lastTapRef.current = { time: now, x: startX }
-                }
+            const rect = el.getBoundingClientRect()
+            const left = startX - rect.left < rect.width / 2
+            if (pendingTap?.left === left) {
+                cancelTap()
+                const { currentTime, duration } = player.store.getState()
+                if (!Number.isFinite(duration) || duration <= 0) return
+                const delta = left ? -DOUBLE_TAP_SEEK : DOUBLE_TAP_SEEK
+                const target = Math.max(0, Math.min(duration, currentTime + delta))
+                player.seek(target)
+                showFeedback({
+                    type: 'seek',
+                    text: target === 0 ? '已到开头' : target === duration ? '已到结尾' : left ? '-10s' : '+10s'
+                })
+                return
             }
-
-            direction = 'none'
-            pendingSeek = null
+            cancelTap()
+            pendingTap = {
+                left,
+                timer: setTimeout(() => {
+                    pendingTap = null
+                    tap.current()
+                }, DOUBLE_TAP_DELAY)
+            }
         }
 
         // passive:false 以便 horizontal/vertical 手势可 preventDefault 阻止页面滚动
         el.addEventListener('touchstart', onTouchStart, { passive: true })
         el.addEventListener('touchmove', onTouchMove, { passive: false })
-        el.addEventListener('touchend', onTouchEnd)
+        el.addEventListener('touchend', onTouchEnd, { passive: false })
+        el.addEventListener('touchcancel', cancel)
 
         return () => {
             el.removeEventListener('touchstart', onTouchStart)
             el.removeEventListener('touchmove', onTouchMove)
             el.removeEventListener('touchend', onTouchEnd)
-            if (feedbackTimer.current) clearTimeout(feedbackTimer.current)
+            el.removeEventListener('touchcancel', cancel)
+            cancel()
         }
-    }, [containerRef, player])
+    }, [player, fullscreen])
 
-    return { feedback }
+    return { feedback, surface }
 }

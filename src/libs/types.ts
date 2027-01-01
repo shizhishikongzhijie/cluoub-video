@@ -75,6 +75,8 @@ export interface CluoubVideoProps extends PlayerOptions {
     aspectRatio?: string
     themeColor?: string
     controls?: boolean | PlayerControlsConfig
+    /** For hosts that fullscreen a larger stage or provide page-level fullscreen. */
+    fullscreen?: { active: boolean; toggle: () => void }
     customIcons?: PlayerCustomIcons
     thumbnail?: ThumbnailConfig
     plugins?: PlayerPluginEntry[]

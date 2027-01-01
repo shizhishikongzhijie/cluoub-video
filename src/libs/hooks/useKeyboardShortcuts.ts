@@ -14,7 +14,9 @@ import type { PlayerInstance } from '../core/types'
 export const useKeyboardShortcuts = (
     containerRef: React.RefObject<HTMLElement | null>,
     player: PlayerInstance,
-    wake: () => void
+    wake: () => void,
+    toggleFullscreen?: () => void,
+    touch?: React.RefObject<boolean>
 ) => {
     const hovered = useRef(false)
     const [seekHint, setSeekHint] = useState('')
@@ -41,7 +43,7 @@ export const useKeyboardShortcuts = (
             if (seek && (e.shiftKey || el.querySelector('[aria-expanded="true"], [data-seeking="true"]'))) return
             if (!(e.target instanceof Node) || !el.contains(e.target)) {
                 // No key stealing from a different player, a focused form, or another page widget.
-                if (!seek || !hovered.current || doc.activeElement !== doc.body) return
+                if (!seek || touch?.current || !hovered.current || doc.activeElement !== doc.body) return
                 if (e.target !== doc && e.target !== doc.body && e.target !== doc.documentElement) return
                 if (doc.getSelection()?.isCollapsed === false || doc.querySelector('dialog[open], [aria-modal="true"]'))
                     return
@@ -101,7 +103,8 @@ export const useKeyboardShortcuts = (
                 case 'f':
                 case 'F':
                     e.preventDefault()
-                    player.toggleFullscreen()
+                    if (toggleFullscreen) toggleFullscreen()
+                    else player.toggleFullscreen()
                     break
                 default:
                     return
@@ -117,6 +120,6 @@ export const useKeyboardShortcuts = (
             el.removeEventListener('mouseleave', leave)
             doc.removeEventListener('keydown', handler)
         }
-    }, [containerRef, player, wake])
+    }, [containerRef, player, wake, toggleFullscreen, touch])
     return seekHint
 }
