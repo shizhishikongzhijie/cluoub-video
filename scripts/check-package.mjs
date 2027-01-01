@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { collectGraph } from './module-graph.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const packageJson = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8'))
@@ -16,18 +17,6 @@ const visitExport = (value) => {
 
 Object.values(packageJson.exports).forEach(visitExport)
 if (missing.length) throw new Error(`Missing package exports:\n${missing.join('\n')}`)
-
-const importPattern = /(?:from\s*|import\s*)[('\"](\.\.?\/[^'\"]+)['\")]/g
-const collectGraph = (file, files = new Set()) => {
-    if (files.has(file)) return files
-    files.add(file)
-    const source = readFileSync(file, 'utf8')
-    for (const match of source.matchAll(importPattern)) {
-        const target = resolve(dirname(file), match[1])
-        if (existsSync(target)) collectGraph(target, files)
-    }
-    return files
-}
 
 const coreGraph = collectGraph(resolve(root, 'dist/core.mjs'))
 for (const file of coreGraph) {

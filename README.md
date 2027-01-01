@@ -6,7 +6,7 @@
 
 Cluoub Video Player 是一个面向现代 Web 应用的视频播放器 SDK。它以轻量 Headless Core 为基础，将默认 React UI、字幕、流媒体、弹幕和截图能力拆分为独立入口，通过统一的播放器实例、插件运行时和 Slot API 按需组合功能。
 
-当前代码版本：`0.3.0-beta.2`。代码、Demo 构建和 Pages 部署配置已完成；公开 Demo 地址以实际部署结果为准。
+当前代码版本：`0.3.0-beta.3`。代码、Demo 构建和 Pages 部署配置已完成；公开 Demo 地址以实际部署结果为准。
 
 ## 为什么是 Cluoub Video Player？
 
@@ -42,9 +42,9 @@ Cluoub Video Player 是一个面向现代 Web 应用的视频播放器 SDK。它
 ## 安装
 
 ```bash
-npm install @cluoub-design/cluoub-video@0.3.0-beta.2
+npm install @cluoub-design/cluoub-video@0.3.0-beta.3
 # 或
-pnpm add @cluoub-design/cluoub-video@0.3.0-beta.2
+pnpm add @cluoub-design/cluoub-video@0.3.0-beta.3
 ```
 
 `react` / `react-dom` 是 React 入口的 peer dependencies。`dashjs`、`hls.js`、`libjass` 是对应插件的可选 peer dependencies。
@@ -312,7 +312,7 @@ export const Movie = () => <CluoubVideo source="/movie.mp4" customIcons={icons} 
 | `@cluoub-design/cluoub-video/plugins/*` | 单个内置插件 |
 | `@cluoub-design/cluoub-video/styles.css` | 默认 React UI 样式 |
 
-`./core` 的构建图有自动门禁，禁止 React、ReactDOM 和 Lucide 进入；各插件使用独立入口。兼容根入口当前实测 `0.96 kB gzip`（入口 chunk），低于 0.1 基线 `25.51 kB gzip`。完整预算记录在 `bundle-budgets.json`。
+`./core` 的构建图有自动门禁，禁止 React、ReactDOM 和 Lucide 进入；各插件使用独立入口。可选插件隔离后，DASH、HLS 及字幕实现由各自入口加载。体积检查同时核对入口文件和每个入口引用的全部本地模块，按文件独立 gzip，同一依赖在单个入口内只计一次。完整预算记录在 `bundle-budgets.json`。
 
 ## Demo 与 Pages
 
