@@ -16,8 +16,13 @@ import { createStore } from 'zustand/vanilla'
 
 import type { PlayerInstance, PlayerPlugin, PlayerSlotName, SlotContribution } from '../core/types'
 import { PluginError } from '../core/types'
+import type { PlayerCustomIcons } from '../types'
 
 const PlayerContext = createContext<PlayerInstance | null>(null)
+const defaultIcons: PlayerCustomIcons = {}
+const PlayerIconsContext = createContext(defaultIcons)
+
+export const usePlayerIcons = () => useContext(PlayerIconsContext)
 
 export type PlayerScreenMode = 'normal' | 'wide' | 'small'
 
@@ -41,16 +46,22 @@ const PlayerViewContext = createContext<PlayerViewStore | null>(null)
 export const PlayerProvider = ({
     player,
     viewStore,
+    customIcons,
     children
 }: {
     player: PlayerInstance
     viewStore?: PlayerViewStore
+    customIcons?: PlayerCustomIcons
     children: ReactNode
 }) => {
     const [ownedViewStore] = useState(createPlayerViewStore)
     return (
         <PlayerContext.Provider value={player}>
-            <PlayerViewContext.Provider value={viewStore ?? ownedViewStore}>{children}</PlayerViewContext.Provider>
+            <PlayerViewContext.Provider value={viewStore ?? ownedViewStore}>
+                <PlayerIconsContext.Provider value={customIcons ?? defaultIcons}>
+                    {children}
+                </PlayerIconsContext.Provider>
+            </PlayerViewContext.Provider>
         </PlayerContext.Provider>
     )
 }

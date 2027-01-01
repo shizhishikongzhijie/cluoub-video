@@ -1,3 +1,5 @@
+import type { ReactNode } from 'react'
+
 import type { PlayerInstance, PlayerOptions, PlayerPluginEntry } from './core/types'
 import type { DanmuAPI } from './plugins/danmu/state'
 
@@ -17,6 +19,39 @@ export interface PlayerControlsConfig {
     speed?: boolean
     screenMode?: boolean
     plugins?: Record<string, boolean>
+}
+
+/** Per-player artwork. Supply non-interactive elements and let the controls handle input and labels. */
+export interface PlayerCustomIcons {
+    playIcon?: ReactNode
+    pauseIcon?: ReactNode
+    replayIcon?: ReactNode
+    previousIcon?: ReactNode
+    nextIcon?: ReactNode
+    volumeIcon?: ReactNode
+    volumeLowIcon?: ReactNode
+    mutedIcon?: ReactNode
+    fullscreenIcon?: ReactNode
+    exitFullscreenIcon?: ReactNode
+    settingsIcon?: ReactNode
+    loopIcon?: ReactNode
+    pipIcon?: ReactNode
+    exitPipIcon?: ReactNode
+    /** Screen mode icons describe the target of the next click. */
+    wideScreenIcon?: ReactNode
+    smallScreenIcon?: ReactNode
+    normalScreenIcon?: ReactNode
+    progressThumbIcon?: ReactNode
+    /** Danmu icons indicate the current visibility. */
+    danmuOnIcon?: ReactNode
+    danmuOffIcon?: ReactNode
+    sendIcon?: ReactNode
+    subtitleIcon?: ReactNode
+    chevronDownIcon?: ReactNode
+    checkIcon?: ReactNode
+    screenshotIcon?: ReactNode
+    recordIcon?: ReactNode
+    stopRecordingIcon?: ReactNode
 }
 
 export interface SpriteThumbnailConfig {
@@ -40,6 +75,7 @@ export interface CluoubVideoProps extends PlayerOptions {
     aspectRatio?: string
     themeColor?: string
     controls?: boolean | PlayerControlsConfig
+    customIcons?: PlayerCustomIcons
     thumbnail?: ThumbnailConfig
     plugins?: PlayerPluginEntry[]
 }

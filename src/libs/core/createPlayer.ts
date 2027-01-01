@@ -161,7 +161,7 @@ export function createPlayer(options: PlayerOptions): PlayerInstance {
         currentOptions.onPlay?.()
     })
     addVideoListener('pause', () => {
-        store.setState({ isPlaying: false })
+        store.setState({ isPlaying: false, currentTime: video.currentTime })
         currentOptions.onPause?.()
     })
     addVideoListener('ended', () => {

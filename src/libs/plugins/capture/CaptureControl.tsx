@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useStore } from 'zustand'
 
 import type { PlayerInstance } from '../../core/types'
+import { usePlayerIcons } from '../../react/context'
 import { captureContainerComposite } from '../../utils/captureContainer'
 import { encodeGif, type GifFrame } from './gif'
 import styles from './styles.module.scss'
@@ -40,6 +41,7 @@ const findContainer = (player: PlayerInstance): HTMLElement | null => {
 
 export const CaptureControl = ({ player, config }: { player: PlayerInstance; config: CaptureConfig }) => {
     const isPlaying = useStore(player.store, (s) => s.isPlaying)
+    const icons = usePlayerIcons()
     const [isRecording, setIsRecording] = useState(false)
     const timerRef = useRef<number | null>(null)
     const framesRef = useRef<GifFrame[]>([])
@@ -130,7 +132,7 @@ export const CaptureControl = ({ player, config }: { player: PlayerInstance; con
         <div className={styles.captureToolbar}>
             {config.screenshot !== false && (
                 <button className={styles.toolbarBtn} onClick={onScreenshot} aria-label="截图" title="截图">
-                    <Camera />
+                    {icons.screenshotIcon ?? <Camera />}
                 </button>
             )}
             {config.gif !== false && (
@@ -141,7 +143,7 @@ export const CaptureControl = ({ player, config }: { player: PlayerInstance; con
                     title={isRecording ? '结束 GIF 录制' : '录制 GIF'}
                     disabled={!isPlaying}
                 >
-                    <Film />
+                    {(isRecording ? icons.stopRecordingIcon : null) ?? icons.recordIcon ?? <Film />}
                 </button>
             )}
         </div>

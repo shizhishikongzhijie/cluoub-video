@@ -12,10 +12,13 @@ import { hlsPlugin } from '@cluoub-design/cluoub-video/plugins/hls'
 import { type SubtitleAPI, subtitlePlugin } from '@cluoub-design/cluoub-video/plugins/subtitle'
 import {
     CluoubVideo,
+    type CluoubVideoProps,
+    type PlayerCustomIcons,
     PlayerProvider,
     PlayerRoot,
     PlayerSlot,
     usePlayer,
+    usePlayerIcons,
     usePlayerState,
     usePluginApi
 } from '@cluoub-design/cluoub-video/react'
@@ -41,12 +44,18 @@ const pluginError: PluginError | undefined = undefined
 const danmuApi: DanmuAPI | undefined = player.plugins.get(danmuPlugin)
 const subtitleApi: SubtitleAPI | undefined = player.plugins.get(subtitlePlugin)
 
+const customIcons: PlayerCustomIcons = { playIcon: '播放', pauseIcon: '暂停', progressThumbIcon: '●' }
+const props: CluoubVideoProps = { source: 'fixture.mp4', customIcons }
+// @ts-expect-error only known icon slots are accepted
+const unknownIcon: PlayerCustomIcons = { unknownIcon: 'unknown' }
+
 void [
     CluoubVideo,
     PlayerProvider,
     PlayerRoot,
     PlayerSlot,
     usePlayer,
+    usePlayerIcons,
     usePlayerState,
     usePluginApi,
     capturePlugin,
@@ -57,7 +66,9 @@ void [
     instance,
     pluginError,
     danmuApi,
-    subtitleApi
+    subtitleApi,
+    props,
+    unknownIcon
 ]
 
 // @ts-expect-error source is required

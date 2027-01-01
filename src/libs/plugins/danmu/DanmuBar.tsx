@@ -4,7 +4,8 @@ import { useState } from 'react'
 import { useStore } from 'zustand'
 
 import type { PlayerInstance } from '../../core/types'
-import { useOptionalPlayerViewState } from '../../react/context'
+import { useOptionalPlayerViewState, usePlayerIcons } from '../../react/context'
+import type { PlayerCustomIcons } from '../../types'
 import styles from './danmuBar.module.scss'
 import { type DanmuAPI, getLegacyDanmuApi } from './state'
 
@@ -41,15 +42,19 @@ const COLORS = [
 export const DanmuBar = ({
     player,
     api: configuredApi,
+    customIcons,
     docked = false
 }: {
     player: PlayerInstance
     api?: DanmuAPI
+    customIcons?: PlayerCustomIcons
     docked?: boolean
 }) => {
     const api = configuredApi ?? getLegacyDanmuApi(player)
     if (!api) throw new Error('DanmuBar requires an installed danmuPlugin')
     const { isVisible, mode, color } = useStore(api.store)
+    const playerIcons = usePlayerIcons()
+    const icons = customIcons ?? playerIcons
     const showControls = useOptionalPlayerViewState((state) => state.controlsVisible)
     const [text, setText] = useState('')
 
@@ -91,7 +96,7 @@ export const DanmuBar = ({
                 disabled={!isVisible || !text.trim()}
                 aria-label="发送弹幕"
             >
-                <Send size={16} />
+                {icons.sendIcon ?? <Send size={16} />}
             </button>
 
             <div className={styles.controls}>
@@ -128,7 +133,7 @@ export const DanmuBar = ({
                     aria-pressed={isVisible}
                     aria-label={isVisible ? '关闭弹幕' : '开启弹幕'}
                 >
-                    <MessageSquare size={15} />
+                    {(isVisible ? icons.danmuOnIcon : icons.danmuOffIcon) ?? <MessageSquare size={15} />}
                     {isVisible ? '开' : '关'}
                 </button>
             </div>

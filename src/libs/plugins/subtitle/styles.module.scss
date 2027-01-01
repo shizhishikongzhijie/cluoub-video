@@ -181,6 +181,7 @@ $text: #eee;
 }
 
 .trackSelectChevron {
+  display: flex;
   flex-shrink: 0;
   transition: transform 0.2s;
 }

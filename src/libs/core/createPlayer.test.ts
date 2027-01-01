@@ -30,6 +30,18 @@ describe('resolveSource', () => {
 })
 
 describe('createPlayer 生命周期', () => {
+    it('暂停时在回调前同步被 timeupdate 节流跳过的最终进度', () => {
+        const onPause = vi.fn(() => player.store.getState().currentTime)
+        const player = makePlayer({ source: 'video.mp4', onPause })
+        player.video.currentTime = 2.95
+        player.video.dispatchEvent(new Event('timeupdate'))
+        player.video.currentTime = 3.05
+        player.video.dispatchEvent(new Event('timeupdate'))
+        player.video.dispatchEvent(new Event('pause'))
+        expect(onPause).toHaveReturnedWith(3.05)
+        expect(player.store.getState()).toMatchObject({ isPlaying: false, currentTime: 3.05 })
+    })
+
     it('挂载、onReady 和 destroy 都是幂等的', () => {
         const onReady = vi.fn()
         const player = makePlayer({ source: 'video.mp4', onReady })

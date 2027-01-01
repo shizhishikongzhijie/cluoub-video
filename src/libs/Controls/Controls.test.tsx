@@ -78,15 +78,65 @@ describe('Controls 交互', () => {
         expect(screen.queryByLabelText('全屏')).toBeNull()
     })
 
-    it('屏幕模式按钮在 React View Store 中循环 normal → wide → small', () => {
+    it('画幅按钮在同一焦点内循环，图形和提示始终说明下一步操作', () => {
         const player = createMockPlayer()
         renderControls(player)
-        fireEvent.click(screen.getByLabelText('切换宽屏'))
-        expect(screen.getByLabelText('切换小窗')).toBeDefined()
-        fireEvent.click(screen.getByLabelText('切换小窗'))
-        expect(screen.getByLabelText('恢复常规')).toBeDefined()
-        fireEvent.click(screen.getByLabelText('恢复常规'))
-        expect(screen.getByLabelText('切换宽屏')).toBeDefined()
+        const button = screen.getByRole('button', { name: '切换宽屏' })
+        const path = button.querySelector('svg path')!
+        const hint = button.querySelector('span')!
+        const shapes = new Set<string>()
+        expect(path.parentElement?.getAttribute('aria-hidden')).toBe('true')
+        expect(hint.getAttribute('aria-hidden')).toBe('true')
+        fireEvent.keyDown(document.body, { key: 'Tab' })
+        act(() => button.focus())
+        for (const name of ['切换宽屏', '切换小窗', '恢复常规']) {
+            expect(screen.getByRole('button', { name })).toBe(button)
+            expect(document.activeElement).toBe(button)
+            expect(button.querySelector('svg path')).toBe(path)
+            shapes.add(path.getAttribute('d')!)
+            expect(hint.textContent).toBe(name)
+            expect(hint.dataset.visible, name).toBe('true')
+            fireEvent.click(button)
+        }
+        expect(shapes.size).toBe(3)
+        expect(button.getAttribute('aria-label')).toBe('切换宽屏')
+        expect(player.togglePip).not.toHaveBeenCalled()
+        expect(player.toggleFullscreen).not.toHaveBeenCalled()
+        fireEvent.keyDown(button, { key: 'Escape' })
+        expect(hint.dataset.visible).toBe('false')
+        expect(document.activeElement).toBe(button)
+        act(() => screen.getByLabelText('全屏').focus())
+        act(() => button.focus())
+        expect(hint.dataset.visible).toBe('true')
+        act(() => button.blur())
+        expect(hint.dataset.visible).toBe('false')
+    })
+
+    it('悬停不夺焦点，焦点在别处仍可用 Escape 收起画幅提示', () => {
+        renderControls(createMockPlayer())
+        const button = screen.getByLabelText('切换宽屏')
+        const hint = button.querySelector('span')!
+        const play = screen.getByLabelText('播放')
+        act(() => play.focus())
+        expect(hint.dataset.visible).toBe('false')
+        fireEvent.mouseEnter(button)
+        expect(hint.dataset.visible).toBe('true')
+        fireEvent.keyDown(play, { key: 'Escape' })
+        expect(hint.dataset.visible).toBe('false')
+        expect(document.activeElement).toBe(play)
+        fireEvent.mouseLeave(button)
+        fireEvent.mouseEnter(button)
+        expect(hint.dataset.visible).toBe('true')
+        fireEvent.mouseLeave(button)
+        expect(hint.dataset.visible).toBe('false')
+    })
+
+    it('关闭画幅切换时不渲染提示，保留独立的画中画与全屏', () => {
+        renderControls(createMockPlayer(), { screenMode: false })
+        expect(screen.queryByText('切换宽屏')).toBeNull()
+        expect(screen.queryByLabelText('切换宽屏')).toBeNull()
+        expect(screen.getByLabelText('画中画')).toBeDefined()
+        expect(screen.getByLabelText('全屏')).toBeDefined()
     })
 
     it('选择倍速触发 setPlaybackRate', () => {
@@ -96,6 +146,86 @@ describe('Controls 交互', () => {
         fireEvent.mouseEnter(screen.getByLabelText('播放速度').parentElement!)
         fireEvent.click(screen.getByText('2x'))
         expect(player.setPlaybackRate).toHaveBeenCalledWith(2)
+    })
+
+    it('moves focus into the speed menu and back without changing the rate on Escape', () => {
+        const player = createMockPlayer()
+        renderControls(player)
+        const speed = screen.getByLabelText('播放速度')
+        fireEvent.click(speed)
+        expect(document.activeElement).toBe(screen.getByText('正常'))
+        fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' })
+        expect(document.activeElement).toBe(screen.getByText('1.25x'))
+        fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
+        expect(document.activeElement).toBe(speed)
+        expect(screen.queryByRole('menu')).toBeNull()
+        expect(player.setPlaybackRate).not.toHaveBeenCalled()
+    })
+
+    it('opens settings and quality from the keyboard', () => {
+        const player = createMockPlayer({ selectQuality: vi.fn() })
+        player.store.setState({ qualities: [{ key: 'hd', label: '高清' }] })
+        renderControls(player)
+        fireEvent.keyDown(screen.getByLabelText('设置'), { key: 'ArrowDown' })
+        const loop = screen.getByRole('menuitemcheckbox')
+        expect(document.activeElement).toBe(loop)
+        fireEvent.click(loop)
+        expect(player.toggleLoop).toHaveBeenCalledOnce()
+        fireEvent.keyDown(loop, { key: 'Escape' })
+        fireEvent.keyDown(screen.getByLabelText('画质'), { key: 'ArrowUp' })
+        expect(document.activeElement).toBe(screen.getByRole('menuitemradio', { name: '高清' }))
+        fireEvent.click(document.activeElement!)
+        expect(player.selectQuality).toHaveBeenCalledWith('hd')
+        expect(document.activeElement).toBe(screen.getByLabelText('画质'))
+    })
+
+    it('returns a single DASH manifest to adaptive playback behind a MediaSource URL', () => {
+        const player = createMockPlayer({
+            options: { source: 'sample.mpd?version=1' },
+            selectQuality: vi.fn()
+        })
+        Object.defineProperty(player.video, 'currentSrc', { value: 'blob:https://localhost/video' })
+        player.store.setState({
+            quality: '1',
+            activeQuality: '1',
+            qualities: [
+                { key: '0', label: '180P' },
+                { key: '1', label: '360P' }
+            ]
+        })
+        renderControls(player)
+        const button = screen.getByLabelText('画质')
+        fireEvent.keyDown(button, { key: 'ArrowDown' })
+        const auto = screen.getByRole('menuitemradio', { name: '自动 · 360P' })
+        fireEvent.keyDown(document.activeElement!, { key: 'Home' })
+        expect(document.activeElement).toBe(auto)
+        fireEvent.click(auto)
+        expect(player.selectQuality).toHaveBeenCalledWith('auto')
+        expect(document.activeElement).toBe(button)
+    })
+
+    it.each([
+        { source: 'clip.mp4', current: 'blob:https://localhost/clip', auto: false },
+        { source: 'clip.m3u8', current: 'blob:https://localhost/hls', auto: false },
+        { source: 'clip.m3u8', current: 'https://localhost/clip.m3u8', auto: true },
+        { source: [{ src: 'one.mpd' }, { src: 'two.mpd' }], current: 'blob:https://localhost/files', auto: false },
+        { source: [{ src: 'one.mpd' }, { src: 'two.mpd' }], current: 'one.mpd', auto: false },
+        { source: [{ src: 'one.mpd' }], current: 'blob:https://localhost/one', auto: true }
+    ])('uses the current playlist item to decide auto=$auto for $current', ({ source, current, auto }) => {
+        const player = createMockPlayer({
+            options: { source: 'old.mpd', playlist: [{ source: 'old.mpd' }, { source }] }
+        })
+        Object.defineProperty(player.video, 'currentSrc', { value: current })
+        player.store.setState({
+            playlistIndex: 1,
+            qualities: [
+                { key: '0', label: '180P' },
+                { key: '1', label: '360P' }
+            ]
+        })
+        renderControls(player)
+        fireEvent.click(screen.getByLabelText('画质'))
+        expect(Boolean(screen.queryByRole('menuitemradio', { name: '自动' }))).toBe(auto)
     })
 
     it('controls=false 时不渲染播放按钮', () => {

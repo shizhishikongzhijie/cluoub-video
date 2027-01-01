@@ -6,7 +6,7 @@
 
 Cluoub Video Player 是一个面向现代 Web 应用的视频播放器 SDK。它以轻量 Headless Core 为基础，将默认 React UI、字幕、流媒体、弹幕和截图能力拆分为独立入口，通过统一的播放器实例、插件运行时和 Slot API 按需组合功能。
 
-当前代码版本：`0.3.0-beta.1`。代码、Demo 构建和 Pages 部署配置已完成；公开 Demo 地址以实际部署结果为准。
+当前代码版本：`0.3.0-beta.3`。代码、Demo 构建和 Pages 部署配置已完成；公开 Demo 地址以实际部署结果为准。
 
 ## 为什么是 Cluoub Video Player？
 
@@ -42,12 +42,13 @@ Cluoub Video Player 是一个面向现代 Web 应用的视频播放器 SDK。它
 ## 安装
 
 ```bash
-npm install @cluoub-design/cluoub-video@0.3.0-beta.1
+npm install @cluoub-design/cluoub-video@0.3.0-beta.3
 # 或
-pnpm add @cluoub-design/cluoub-video@0.3.0-beta.1
+pnpm add @cluoub-design/cluoub-video@0.3.0-beta.3
 ```
 
 `react` / `react-dom` 是 React 入口的 peer dependencies。`dashjs`、`hls.js`、`libjass` 是对应插件的可选 peer dependencies。
+可选插件请从 `plugins/dash`、`plugins/hls` 或 `plugins/subtitle` 子路径显式导入；未使用的插件不需要加入应用依赖。
 
 ## 默认 React 播放器
 
@@ -260,6 +261,35 @@ danmu?.send('你好', { mode: 'top', color: '#35ddd8' })
 
 默认值与 0.1 视觉保持一致，并补齐 `focus-visible`、禁用态、390px 窄屏和 `prefers-reduced-motion`。
 
+### 自定义播放器图标
+
+给 `CluoubVideo` 传入 `customIcons` 可逐项替换图形。每个播放器独立配置，更新图标不会重建视频元素。播放器继续处理点击、键盘、禁用态和提示文字。建议使用 `aria-hidden="true"` 和 `currentColor` 的 SVG，避免嵌套交互元素。
+
+```tsx
+import { CluoubVideo, type PlayerCustomIcons } from '@cluoub-design/cluoub-video/react'
+import { PlayIcon, PauseIcon } from './icons'
+
+const icons = {
+  playIcon: <PlayIcon aria-hidden="true" />,
+  pauseIcon: <PauseIcon aria-hidden="true" />
+} satisfies PlayerCustomIcons
+
+export const Movie = () => <CluoubVideo source="/movie.mp4" customIcons={icons} />
+```
+
+| 位置 | 可选字段 |
+| --- | --- |
+| 播放与选集 | `playIcon`、`pauseIcon`、`replayIcon`、`previousIcon`、`nextIcon` |
+| 音量 | `volumeIcon`、`volumeLowIcon`（低于 50%）、`mutedIcon`（含音量为零） |
+| 画中画和全屏 | `pipIcon`、`exitPipIcon`、`fullscreenIcon`、`exitFullscreenIcon` |
+| 画幅（点击后切换到的模式） | `wideScreenIcon`、`smallScreenIcon`、`normalScreenIcon` |
+| 进度和设置 | `progressThumbIcon`、`settingsIcon`、`loopIcon` |
+| 弹幕（当前状态）与发送 | `danmuOnIcon`、`danmuOffIcon`、`sendIcon` |
+| 字幕与语言选择 | `subtitleIcon`、`chevronDownIcon`、`checkIcon` |
+| 截图与录制 | `screenshotIcon`、`recordIcon`、`stopRecordingIcon` |
+
+未指定时保留默认图形。重播、低音量、退出画中画和停止录制优先复用自定义的播放、音量、画中画和录制图标。控制栏 SVG 为 20px，进度滑块建议 12px，悬停或拖动时放大至 1.5 倍。插件图标随对应插件显示。独立渲染的 `DanmuBar` 和自定义视图的 `PlayerProvider` 也接受 `customIcons`，插槽内可用 `usePlayerIcons()` 读取当前配置。
+
 ## 0.3 beta 兼容层
 
 根入口是临时的 0.1 兼容 facade。它仍支持：
@@ -282,7 +312,7 @@ danmu?.send('你好', { mode: 'top', color: '#35ddd8' })
 | `@cluoub-design/cluoub-video/plugins/*` | 单个内置插件 |
 | `@cluoub-design/cluoub-video/styles.css` | 默认 React UI 样式 |
 
-`./core` 的构建图有自动门禁，禁止 React、ReactDOM 和 Lucide 进入；各插件使用独立入口。兼容根入口当前实测 `0.96 kB gzip`（入口 chunk），低于 0.1 基线 `25.51 kB gzip`。完整预算记录在 `bundle-budgets.json`。
+`./core` 的构建图有自动门禁，禁止 React、ReactDOM 和 Lucide 进入；各插件使用独立入口。可选插件隔离后，DASH、HLS 及字幕实现由各自入口加载。体积检查同时核对入口文件和每个入口引用的全部本地模块，按文件独立 gzip，同一依赖在单个入口内只计一次。完整预算记录在 `bundle-budgets.json`。
 
 ## Demo 与 Pages
 

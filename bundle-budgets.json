@@ -1,10 +1,10 @@
 {
-  "dist/index.mjs": { "measuredGzipBytes": 1088, "maxGzipBytes": 26122 },
-  "dist/core.mjs": { "measuredGzipBytes": 206, "maxGzipBytes": 256 },
-  "dist/react.mjs": { "measuredGzipBytes": 396, "maxGzipBytes": 448 },
-  "dist/plugins/capture.mjs": { "measuredGzipBytes": 171, "maxGzipBytes": 192 },
-  "dist/plugins/danmu.mjs": { "measuredGzipBytes": 186, "maxGzipBytes": 192 },
-  "dist/plugins/dash.mjs": { "measuredGzipBytes": 159, "maxGzipBytes": 224 },
-  "dist/plugins/hls.mjs": { "measuredGzipBytes": 157, "maxGzipBytes": 224 },
-  "dist/plugins/subtitle.mjs": { "measuredGzipBytes": 175, "maxGzipBytes": 192 }
+  "dist/index.mjs": { "measuredGzipBytes": 1006, "maxGzipBytes": 1280, "maxGraphGzipBytes": 36864 },
+  "dist/core.mjs": { "measuredGzipBytes": 205, "maxGzipBytes": 256, "maxGraphGzipBytes": 8960 },
+  "dist/react.mjs": { "measuredGzipBytes": 403, "maxGzipBytes": 448, "maxGraphGzipBytes": 24064 },
+  "dist/plugins/capture.mjs": { "measuredGzipBytes": 169, "maxGzipBytes": 192, "maxGraphGzipBytes": 13312 },
+  "dist/plugins/danmu.mjs": { "measuredGzipBytes": 184, "maxGzipBytes": 192, "maxGraphGzipBytes": 11264 },
+  "dist/plugins/dash.mjs": { "measuredGzipBytes": 1255, "maxGzipBytes": 1408, "maxGraphGzipBytes": 4480 },
+  "dist/plugins/hls.mjs": { "measuredGzipBytes": 892, "maxGzipBytes": 992, "maxGraphGzipBytes": 4096 },
+  "dist/plugins/subtitle.mjs": { "measuredGzipBytes": 4627, "maxGzipBytes": 5120, "maxGraphGzipBytes": 10752 }
 }

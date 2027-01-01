@@ -13,7 +13,16 @@ vi.mock('../thumbnail/videoThumbnails', () => ({
 }))
 
 // 模拟进度条宽 800px，clientX 与进度百分比换算：percent = clientX / 8
+const pointer = { pointerId: 7, pointerType: 'mouse', isPrimary: true, button: 0 }
 const mockBarRect = (el: HTMLElement) => {
+    let captured: number | null = null
+    el.setPointerCapture = (id) => {
+        captured = id
+    }
+    el.hasPointerCapture = (id) => captured === id
+    el.releasePointerCapture = () => {
+        captured = null
+    }
     vi.spyOn(el, 'getBoundingClientRect').mockReturnValue({
         left: 0,
         right: 800,
@@ -48,8 +57,7 @@ describe('Progress 缩略图', () => {
         )
         const bar = screen.getByLabelText('进度条')
         mockBarRect(bar)
-        fireEvent.mouseEnter(bar)
-        fireEvent.mouseMove(bar, { clientX: 400 }) // 50s → 第 5 张（col 0, row 1）
+        fireEvent.pointerMove(bar, { ...pointer, clientX: 400 }) // 50s → 第 5 张（col 0, row 1）
 
         const box = container.querySelector('[style*="background-image"]')
         expect(box).not.toBeNull()
@@ -64,8 +72,7 @@ describe('Progress 缩略图', () => {
         )
         const bar = screen.getByLabelText('进度条')
         mockBarRect(bar)
-        fireEvent.mouseEnter(bar)
-        fireEvent.mouseMove(bar, { clientX: 400 })
+        fireEvent.pointerMove(bar, { ...pointer, clientX: 400 })
 
         await waitFor(() => {
             const img = container.querySelector('img')
@@ -82,18 +89,49 @@ describe('Progress 缩略图', () => {
         )
         const bar = screen.getByLabelText('进度条')
         mockBarRect(bar)
-        fireEvent.mouseEnter(bar)
-        fireEvent.mouseMove(bar, { clientX: 200 })
+        fireEvent.pointerMove(bar, { ...pointer, clientX: 200 })
         await act(async () => {})
         expect(container.querySelector('img')).toBeNull()
+    })
+
+    it('快速移动后补取最后停留的位置，不显示旧位置的缩略图', async () => {
+        vi.useFakeTimers()
+        try {
+            getFrame.mockResolvedValueOnce('first.jpg').mockResolvedValueOnce('last.jpg')
+            const { container } = render(
+                <Progress
+                    progress={0}
+                    duration={100}
+                    thumbnail={{ type: 'video' }}
+                    source="demo.mp4"
+                    onSeek={vi.fn()}
+                />
+            )
+            const bar = screen.getByRole('slider')
+            mockBarRect(bar)
+            expect(getFrame).not.toHaveBeenCalled()
+            fireEvent.pointerMove(bar, { ...pointer, clientX: 80 })
+            await act(async () => {})
+            expect(container.querySelector('img')?.getAttribute('src')).toBe('first.jpg')
+            fireEvent.pointerMove(bar, { ...pointer, clientX: 160 })
+            fireEvent.pointerMove(bar, { ...pointer, clientX: 400 })
+            expect(container.querySelector('img')).toBeNull()
+            await act(async () => {
+                await vi.advanceTimersByTimeAsync(300)
+            })
+            expect(getFrame).toHaveBeenCalledTimes(2)
+            expect(getFrame).toHaveBeenLastCalledWith(50)
+            expect(container.querySelector('img')?.getAttribute('src')).toBe('last.jpg')
+        } finally {
+            vi.useRealTimers()
+        }
     })
 
     it('无缩略图配置时不渲染预览图', () => {
         const { container } = render(<Progress progress={0} duration={100} onSeek={vi.fn()} />)
         const bar = screen.getByLabelText('进度条')
         mockBarRect(bar)
-        fireEvent.mouseEnter(bar)
-        fireEvent.mouseMove(bar, { clientX: 400 })
+        fireEvent.pointerMove(bar, { ...pointer, clientX: 400 })
         expect(container.querySelector('img')).toBeNull()
         expect(container.querySelector('[style*="background-image"]')).toBeNull()
     })
@@ -109,18 +147,111 @@ describe('Progress 缩略图', () => {
         )
         const bar = screen.getByLabelText('进度条')
         mockBarRect(bar)
-        fireEvent.mouseEnter(bar)
 
         // 靠近左边缘：hoverX=10 → 钳位后 left=0，箭头钳位在圆角平直区起点(13)
-        fireEvent.mouseMove(bar, { clientX: 10 })
+        fireEvent.pointerMove(bar, { ...pointer, clientX: 10 })
         const tooltip = screen.getByText('00:01').parentElement!
         expect(tooltip.style.left).toBe('0px')
         const arrow = tooltip.children[tooltip.children.length - 1] as HTMLElement
         expect(parseFloat(arrow.style.left)).toBeCloseTo(13, 0)
 
         // 靠近右边缘：hoverX=790 → 钳位后 left=626，箭头钳位在圆角平直区终点(161)
-        fireEvent.mouseMove(bar, { clientX: 790 })
+        fireEvent.pointerMove(bar, { ...pointer, clientX: 790 })
         expect(tooltip.style.left).toBe('626px')
         expect(parseFloat(arrow.style.left)).toBeCloseTo(161, 0)
+    })
+})
+
+describe('Progress 定位', () => {
+    const setup = () => {
+        const onSeek = vi.fn()
+        const onProgressChange = vi.fn()
+        const view = render(
+            <Progress progress={40} duration={100} onSeek={onSeek} onProgressChange={onProgressChange} />
+        )
+        const bar = screen.getByRole('slider')
+        mockBarRect(bar)
+        return { bar, onSeek, onProgressChange, ...view }
+    }
+
+    it('悬停显示目标及相对播放时间的差值，不触发跳播或更改当前进度', () => {
+        const { bar, onSeek, onProgressChange, rerender } = setup()
+        fireEvent.pointerOver(bar, { ...pointer, clientX: 400 })
+        expect(screen.getByText('00:50')).toBeDefined()
+        expect(screen.getByText('快进 00:10')).toBeDefined()
+        rerender(<Progress progress={55} duration={100} onSeek={onSeek} />)
+        expect(screen.getByText('快退 00:05')).toBeDefined()
+        expect(bar.getAttribute('aria-valuenow')).toBe('55')
+        fireEvent.pointerLeave(bar, pointer)
+        expect(screen.queryByText('00:50')).toBeNull()
+        expect(onSeek).not.toHaveBeenCalled()
+        expect(onProgressChange).not.toHaveBeenCalled()
+    })
+
+    it('整秒边界不因百分比误差多退一秒，未知时长不可定位', () => {
+        const { bar, onSeek, rerender } = setup()
+        fireEvent.pointerMove(bar, { ...pointer, clientX: 232 })
+        expect(screen.getByText('00:29')).toBeDefined()
+        expect(screen.getByText('快退 00:11')).toBeDefined()
+        rerender(<Progress progress={40} duration={Infinity} onSeek={onSeek} />)
+        fireEvent.pointerDown(bar, { ...pointer, clientX: 232 })
+        fireEvent.pointerUp(bar, { ...pointer, clientX: 232 })
+        expect(screen.queryByText('00:29')).toBeNull()
+        expect(bar.getAttribute('aria-disabled')).toBe('true')
+        expect(onSeek).not.toHaveBeenCalled()
+    })
+
+    it.each(['mouse', 'touch', 'pen'])('主指针 %s 拖出后松开只提交一次', (pointerType) => {
+        const { bar, onSeek } = setup()
+        const input = { ...pointer, pointerType }
+        fireEvent.pointerDown(bar, { ...input, clientX: 80 })
+        expect(bar.hasPointerCapture(7)).toBe(true)
+        fireEvent.pointerMove(bar, { ...input, clientX: 400 })
+        expect(screen.getByText('快进 00:10')).toBeDefined()
+        fireEvent.pointerLeave(bar, input)
+        fireEvent.pointerUp(bar, { ...input, pointerId: 9, clientX: 5 })
+        expect(bar.dataset.seeking).toBe('true')
+        expect(onSeek).not.toHaveBeenCalled()
+        fireEvent.pointerUp(bar, { ...input, clientX: 900 })
+        fireEvent.pointerUp(bar, { ...input, clientX: 12 })
+        expect(bar.hasPointerCapture(7)).toBe(false)
+        expect(bar.dataset.seeking).toBeUndefined()
+        expect(onSeek).toHaveBeenCalledExactlyOnceWith(100)
+    })
+
+    it('副键、滚轮键和非主指针不抢占拖动', () => {
+        const { bar, onSeek } = setup()
+        for (const other of [{ button: 2 }, { button: 1 }, { isPrimary: false }]) {
+            fireEvent.pointerDown(bar, { ...pointer, ...other, clientX: 400 })
+            expect(bar.hasPointerCapture(7)).toBe(false)
+            fireEvent.pointerUp(bar, { ...pointer, clientX: 420 })
+        }
+        expect(onSeek).not.toHaveBeenCalled()
+    })
+
+    it.each(['blur', 'cancel', 'lost', 'escape', 'source'])('取消 %s 后恢复最新播放进度并忽略迟到的松手', (reason) => {
+        const { bar, onSeek, rerender } = setup()
+        fireEvent.pointerDown(bar, { ...pointer, clientX: 80 })
+        rerender(
+            <Progress progress={42} duration={100} onSeek={onSeek} source={reason === 'source' ? 'b.mp4' : undefined} />
+        )
+        if (reason === 'blur') fireEvent.blur(window)
+        if (reason === 'cancel') fireEvent.pointerCancel(bar, pointer)
+        if (reason === 'lost') fireEvent.lostPointerCapture(bar, pointer)
+        if (reason === 'escape') fireEvent.keyDown(bar, { key: 'Escape' })
+        expect(bar.getAttribute('aria-valuenow')).toBe('42')
+        expect(bar.dataset.seeking).toBeUndefined()
+        fireEvent.pointerUp(bar, { ...pointer, clientX: 400 })
+        expect(onSeek).not.toHaveBeenCalled()
+    })
+
+    it('拖动触摸不再交给画面手势，键盘快退仍可用', () => {
+        const { bar, container, onSeek } = setup()
+        const parentTouch = vi.fn()
+        container.addEventListener('touchend', parentTouch)
+        fireEvent.touchEnd(bar, { touches: [] })
+        expect(parentTouch).not.toHaveBeenCalled()
+        fireEvent.keyDown(bar, { key: 'ArrowLeft' })
+        expect(onSeek).toHaveBeenCalledExactlyOnceWith(35)
     })
 })

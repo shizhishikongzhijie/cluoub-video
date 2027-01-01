@@ -5,6 +5,22 @@ import type { PlayerInstance } from '../core/types'
 import type { CluoubVideoProps } from '../types'
 import { resolveSource } from '../utils/source'
 
+const optionKeys = [
+    'autoPlay',
+    'loop',
+    'muted',
+    'poster',
+    'persist',
+    'autoNext',
+    'onPlay',
+    'onPause',
+    'onEnded',
+    'onError',
+    'onPluginError',
+    'onQualityChange',
+    'onPlaylistChange'
+] as const
+
 export const usePlayer = (config: CluoubVideoProps): PlayerInstance | null => {
     const [player, setPlayer] = useState<PlayerInstance | null>(null)
     const initialConfig = useRef(config)
@@ -37,21 +53,9 @@ export const usePlayer = (config: CluoubVideoProps): PlayerInstance | null => {
 
         if (config.plugins !== previous.plugins) player.plugins.set(config.plugins)
 
-        player.updateOptions({
-            autoPlay: config.autoPlay,
-            loop: config.loop,
-            muted: config.muted,
-            poster: config.poster,
-            persist: config.persist,
-            autoNext: config.autoNext,
-            onPlay: config.onPlay,
-            onPause: config.onPause,
-            onEnded: config.onEnded,
-            onError: config.onError,
-            onPluginError: config.onPluginError,
-            onQualityChange: config.onQualityChange,
-            onPlaylistChange: config.onPlaylistChange
-        })
+        // 只同步外部变化的选项。省略未变的键保留用户选择，移除属性则显式传入 undefined。
+        const changed = optionKeys.filter((key) => config[key] !== previous[key])
+        if (changed.length) player.updateOptions(Object.fromEntries(changed.map((key) => [key, config[key]])))
     }, [config, player])
 
     return player

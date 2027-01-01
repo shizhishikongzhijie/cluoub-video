@@ -169,8 +169,9 @@
      playerRoot 只需保持 absolute inset:0 覆盖容器内部。
      不可再设 position:fixed / background，否则会盖住兄弟节点 <video>。 */
 
-  /* 隐藏鼠标 */
-  &.hideCursor {
+  /* 闲置时覆盖画面点击层自己的手形光标，保留控件和菜单的光标。 */
+  &.hideCursor,
+  &.hideCursor > .clickCatcher {
     cursor: none;
   }
 }
