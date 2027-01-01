@@ -52,21 +52,25 @@ test('390px viewport has no horizontal overflow and touch seeking stays active',
         element.currentTime = 20
         element.dispatchEvent(new Event('timeupdate'))
     })
-    await player.evaluate((element) => {
-        const rect = element.getBoundingClientRect()
-        const touch = (x: number, y: number) => new Touch({ identifier: 1, target: element, clientX: x, clientY: y })
-        element.dispatchEvent(
-            new TouchEvent('touchstart', { bubbles: true, touches: [touch(rect.left + 80, rect.top + 80)] })
-        )
-        element.dispatchEvent(
-            new TouchEvent('touchmove', {
-                bubbles: true,
-                cancelable: true,
-                touches: [touch(rect.left + 180, rect.top + 80)]
-            })
-        )
-        element.dispatchEvent(new TouchEvent('touchend', { bubbles: true, touches: [] }))
-    })
+    // Dispatch real touch input to a visible point in the picture. The container also
+    // holds controls and menus whose gestures must never seek the video.
+    await player.scrollIntoViewIfNeeded()
+    const bounds = await player.boundingBox()
+    if (!bounds) throw new Error('Player is not visible')
+    const cdp = await page.context().newCDPSession(page)
+    const swipe = async (x: number, y: number) => {
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
+        for (const dx of [16, 48, 76, 100]) {
+            await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + dx, y }] })
+        }
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    }
+    const play = await player.getByLabel('播放', { exact: true }).boundingBox()
+    if (!play) throw new Error('Play control is not visible')
+    await swipe(play.x + play.width / 2, play.y + play.height / 2)
+    expect(await video.evaluate((element: HTMLVideoElement) => element.currentTime)).toBeCloseTo(20)
+    await swipe(bounds.x + 80, bounds.y + bounds.height / 3)
+    await cdp.detach()
     await expect.poll(() => video.evaluate((element: HTMLVideoElement) => element.currentTime)).toBeGreaterThan(20)
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
 })
