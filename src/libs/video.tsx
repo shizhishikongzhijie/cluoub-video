@@ -1,6 +1,6 @@
 import classNames from 'classnames'
-import type { CSSProperties } from 'react'
-import { forwardRef, useImperativeHandle, useRef, useState } from 'react'
+import type { CSSProperties, RefObject } from 'react'
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import { useStore } from 'zustand'
 
 import { Controls } from './Controls'
@@ -25,38 +25,96 @@ import controlsStyles from './styles/controls.module.scss'
 import styles from './styles/player.module.scss'
 import type { CluoubVideoProps, VideoRef } from './types'
 
+const CONTROL_IDLE_MS = 2500
+
+function useControlVisibility(isPlaying: boolean, containerRef: RefObject<HTMLDivElement | null>) {
+    const layer = useRef<HTMLDivElement>(null)
+    const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+    const [overControls, setOverControls] = useState(false)
+    const [keyboardFocus, setKeyboardFocus] = useState(false)
+    const [interacting, setInteracting] = useState(false)
+    const pinned = !isPlaying || overControls || keyboardFocus || interacting
+    const viewStore = usePlayerViewStore()
+    const visible = usePlayerViewState((state) => state.controlsVisible)
+
+    // A menu or a captured progress drag can outlive the pointer's visit to the controls.
+    useEffect(() => {
+        const node = layer.current!
+        let active = false
+        const update = () => {
+            const next = !!node.querySelector('[aria-expanded="true"], [data-seeking="true"]')
+            if (active === next) return
+            active = next
+            setInteracting(next)
+        }
+        const observer = new MutationObserver(update)
+        observer.observe(node, { subtree: true, attributeFilter: ['aria-expanded', 'data-seeking'], childList: true })
+        update()
+        return () => observer.disconnect()
+    }, [])
+
+    useEffect(() => {
+        const root = containerRef.current!
+        const focus = (event: FocusEvent) => {
+            setKeyboardFocus(event.target instanceof Element && event.target.matches(':focus-visible'))
+        }
+        const keyboard = () => setKeyboardFocus(true)
+        const blur = () => setKeyboardFocus(false)
+        root.addEventListener('focusin', focus)
+        root.addEventListener('keydown', keyboard)
+        root.addEventListener('focusout', blur)
+        return () => {
+            root.removeEventListener('focusin', focus)
+            root.removeEventListener('keydown', keyboard)
+            root.removeEventListener('focusout', blur)
+        }
+    }, [containerRef])
+
+    const hide = useCallback(() => {
+        clearTimeout(timer.current)
+        if (!pinned) viewStore.setState({ controlsVisible: false })
+    }, [pinned, viewStore])
+    const wake = useCallback(() => {
+        clearTimeout(timer.current)
+        if (!viewStore.getState().controlsVisible) viewStore.setState({ controlsVisible: true })
+        if (!pinned) timer.current = setTimeout(hide, CONTROL_IDLE_MS)
+    }, [hide, pinned, viewStore])
+    useEffect(() => {
+        wake()
+        return () => clearTimeout(timer.current)
+    }, [wake])
+
+    return { layer, wake, hide, visible: pinned || visible, setOverControls }
+}
+
 // --- 子组件：PlayerUI (只有当 player 存在时才渲染) ---
 const PlayerUI = ({
     player,
+    containerRef,
     feedback,
     controls,
     thumbnail
 }: {
     player: PlayerInstance
+    containerRef: RefObject<HTMLDivElement | null>
     feedback: GestureFeedback | null
     controls: CluoubVideoProps['controls']
     thumbnail: CluoubVideoProps['thumbnail']
 }) => {
     // 现在这里可以放心使用 useStore 了，因为 player 肯定不为 null
     const isPlaying = useStore(player.store, (s) => s.isPlaying)
-    const isControlsVisible = usePlayerViewState((state) => state.controlsVisible)
-    const viewStore = usePlayerViewStore()
     const isWaiting = useStore(player.store, (s) => s.isWaiting)
-    const showControls = !isPlaying || isControlsVisible
-
-    // 鼠标交互
-    const handleMouseEnter = () => viewStore.setState({ controlsVisible: true })
-    const handleMouseLeave = () => {
-        if (isPlaying) viewStore.setState({ controlsVisible: false })
-    }
+    const { layer, wake, hide, visible, setOverControls } = useControlVisibility(isPlaying, containerRef)
+    const seekHint = useKeyboardShortcuts(containerRef, player, wake)
 
     return (
         <div
             className={classNames(styles.playerRoot, {
-                [styles.hideCursor]: isPlaying && !isControlsVisible
+                [styles.hideCursor]: !visible
             })}
-            onMouseEnter={handleMouseEnter}
-            onMouseLeave={handleMouseLeave}
+            onMouseEnter={wake}
+            onMouseMove={wake}
+            onMouseLeave={hide}
         >
             {/* 点击播放/暂停、双击全屏的交互热区（位于视频之上、控制栏之下） */}
             <div
@@ -73,10 +131,10 @@ const PlayerUI = ({
             )}
 
             {/* 手势反馈浮层 */}
-            {feedback && (
-                <div className={styles.gestureFeedback}>
-                    <span>{feedback.text}</span>
-                    {feedback.type === 'volume' && feedback.progress != null && (
+            {(feedback || seekHint) && (
+                <div className={styles.gestureFeedback} role="status">
+                    <span>{feedback?.text ?? seekHint}</span>
+                    {feedback?.type === 'volume' && feedback.progress != null && (
                         <div className={styles.gestureBar}>
                             <div className={styles.gestureBarFill} style={{ width: `${feedback.progress * 100}%` }} />
                         </div>
@@ -88,7 +146,14 @@ const PlayerUI = ({
             <Layers />
 
             {/* 控制栏层 */}
-            <div className={classNames(controlsStyles.controlsLayer, { [controlsStyles.visible]: showControls })}>
+            <div
+                ref={layer}
+                className={classNames(controlsStyles.controlsLayer, {
+                    [controlsStyles.visible]: visible
+                })}
+                onMouseEnter={() => setOverControls(true)}
+                onMouseLeave={() => setOverControls(false)}
+            >
                 <Controls player={player} controls={controls} thumbnail={thumbnail} />
             </div>
         </div>
@@ -113,13 +178,11 @@ export const CluoubVideo = forwardRef<VideoRef, CluoubVideoProps>((props, ref) =
     const [viewStore] = useState(createPlayerViewStore)
 
     // 1. 初始化 Headless Core；DOM 挂载由 PlayerRoot 负责。
-    const player = usePlayer(props)
+    const { customIcons, ...playerProps } = props
+    const player = usePlayer(playerProps)
 
     // 2. 默认视图状态属于 React 层，不进入 Headless Core 的媒体状态。
     const screenMode = useStore(viewStore, (state) => state.screenMode)
-
-    // 2. 键盘快捷键（绑定在容器上，需容器可聚焦）
-    useKeyboardShortcuts(containerRef, player)
 
     // 2.5 移动端触摸手势
     const { feedback } = useTouchGestures(containerRef, player)
@@ -164,9 +227,15 @@ export const CluoubVideo = forwardRef<VideoRef, CluoubVideoProps>((props, ref) =
     const containerStyle: CSSProperties = {
         width: typeof width === 'number' ? `${width}px` : width,
         height: typeof height === 'number' ? `${height}px` : height,
+        minWidth: screenMode === 'small' ? 'min(100%, 520px)' : undefined,
         // aspectRatio 支持 '16:9' 写法，转换为 CSS 的 '16 / 9'
         aspectRatio: aspectRatio ? aspectRatio.replace(':', ' / ') : undefined,
-        ...(themeColor ? ({ '--cluoub-accent': themeColor, '--theme-color': themeColor } as CSSProperties) : {})
+        ...(themeColor
+            ? ({
+                  '--cluoub-accent': themeColor,
+                  '--theme-color': themeColor
+              } as CSSProperties)
+            : {})
     }
 
     if (!player) {
@@ -178,7 +247,7 @@ export const CluoubVideo = forwardRef<VideoRef, CluoubVideoProps>((props, ref) =
     }
 
     return (
-        <PlayerProvider player={player} viewStore={viewStore}>
+        <PlayerProvider player={player} viewStore={viewStore} customIcons={customIcons}>
             <>
                 <PlayerRoot
                     ref={containerRef}
@@ -188,9 +257,13 @@ export const CluoubVideo = forwardRef<VideoRef, CluoubVideoProps>((props, ref) =
                     })}
                     style={containerStyle}
                     tabIndex={0}
+                    role="group"
+                    aria-label="视频播放器，左右方向键快退或快进 5 秒"
+                    aria-keyshortcuts="ArrowLeft ArrowRight"
                 >
                     <PlayerUI
                         player={player}
+                        containerRef={containerRef}
                         feedback={feedback}
                         controls={props.controls}
                         thumbnail={props.thumbnail}

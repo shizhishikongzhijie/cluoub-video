@@ -1,10 +1,10 @@
-import { useEffect } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 import type { PlayerInstance } from '../core/types'
 
 /**
  * 播放器键盘快捷键。
- * 绑定在容器元素上（需 tabIndex 可聚焦），避免全局劫持页面按键。
+ * 普通快捷键需要播放器焦点。只有左右方向键允许鼠标悬停时操作。
  * - Space / K：播放/暂停
  * - ← / →：快退 / 快进 5s
  * - ↑ / ↓：音量 +/- 10%
@@ -13,17 +13,47 @@ import type { PlayerInstance } from '../core/types'
  */
 export const useKeyboardShortcuts = (
     containerRef: React.RefObject<HTMLElement | null>,
-    player: PlayerInstance | null
+    player: PlayerInstance,
+    wake: () => void
 ) => {
+    const hovered = useRef(false)
+    const [seekHint, setSeekHint] = useState('')
+    const hintTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+    useEffect(() => () => clearTimeout(hintTimer.current), [])
+
     useEffect(() => {
         const el = containerRef.current
-        if (!el || !player) return
+        if (!el) return
+        const doc = el.ownerDocument
+        const enter = () => {
+            hovered.current = true
+        }
+        const leave = () => {
+            hovered.current = false
+        }
 
         const SEEK_STEP = 5
         const VOLUME_STEP = 0.1
 
         const handler = (e: KeyboardEvent) => {
-            const { currentTime, duration, volume } = player.store.getState()
+            if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.isComposing) return
+            const seek = e.key === 'ArrowLeft' || e.key === 'ArrowRight'
+            if (seek && (e.shiftKey || el.querySelector('[aria-expanded="true"], [data-seeking="true"]'))) return
+            if (!(e.target instanceof Node) || !el.contains(e.target)) {
+                // No key stealing from a different player, a focused form, or another page widget.
+                if (!seek || !hovered.current || doc.activeElement !== doc.body) return
+                if (e.target !== doc && e.target !== doc.body && e.target !== doc.documentElement) return
+                if (doc.getSelection()?.isCollapsed === false || doc.querySelector('dialog[open], [aria-modal="true"]'))
+                    return
+            }
+            if (
+                e.target instanceof Element &&
+                e.target.closest(
+                    'button, input, select, textarea, a[href], [contenteditable], [role="slider"], [role="menu"], [role="textbox"], [role="listbox"]'
+                )
+            )
+                return
+            const { duration, volume } = player.store.getState()
 
             switch (e.key) {
                 case ' ':
@@ -33,13 +63,28 @@ export const useKeyboardShortcuts = (
                     player.togglePlay()
                     break
                 case 'ArrowLeft':
+                case 'ArrowRight': {
+                    if (!Number.isFinite(duration) || duration <= 0) return
+                    const time = player.video.currentTime
+                    const next = Math.max(
+                        0,
+                        Math.min(duration, time + (e.key === 'ArrowLeft' ? -SEEK_STEP : SEEK_STEP))
+                    )
                     e.preventDefault()
-                    player.seek(Math.max(0, currentTime - SEEK_STEP))
+                    player.seek(next)
+                    setSeekHint(
+                        next === 0
+                            ? '已到开头'
+                            : next === duration
+                              ? '已到结尾'
+                              : next > time
+                                ? '快进 5 秒'
+                                : '快退 5 秒'
+                    )
+                    clearTimeout(hintTimer.current)
+                    hintTimer.current = setTimeout(() => setSeekHint(''), 700)
                     break
-                case 'ArrowRight':
-                    e.preventDefault()
-                    player.seek(Math.min(duration || 0, currentTime + SEEK_STEP))
-                    break
+                }
                 case 'ArrowUp':
                     e.preventDefault()
                     player.setVolume(Math.min(1, volume + VOLUME_STEP))
@@ -59,11 +104,19 @@ export const useKeyboardShortcuts = (
                     player.toggleFullscreen()
                     break
                 default:
-                    break
+                    return
             }
+            wake()
         }
 
-        el.addEventListener('keydown', handler)
-        return () => el.removeEventListener('keydown', handler)
-    }, [containerRef, player])
+        el.addEventListener('mouseenter', enter)
+        el.addEventListener('mouseleave', leave)
+        doc.addEventListener('keydown', handler)
+        return () => {
+            el.removeEventListener('mouseenter', enter)
+            el.removeEventListener('mouseleave', leave)
+            doc.removeEventListener('keydown', handler)
+        }
+    }, [containerRef, player, wake])
+    return seekHint
 }

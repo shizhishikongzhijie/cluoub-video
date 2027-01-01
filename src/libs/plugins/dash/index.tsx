@@ -41,19 +41,42 @@ export const dashPlugin = definePlugin<DashConfig>({
                     true
                 )
 
-                dash.on('manifestLoaded', () => {
-                    if (signal.aborted) return
-                    const qualities = dash
-                        .getBitrateInfoListFor('video')
-                        .map((quality: { qualityIndex: number; height: number }) => ({
-                            key: String(quality.qualityIndex),
-                            label: `${quality.height}P`
-                        }))
-                    player.store.setState({ qualities })
+                let disposed = false
+                const controlsTracks = () => {
+                    // A file list has its own quality keys, even if every file is an MPD.
+                    const { source, playlist } = player.options
+                    const current = playlist?.[player.store.getState().playlistIndex]?.source ?? source
+                    return !disposed && !signal.aborted && !(Array.isArray(current) && current.length > 1)
+                }
+
+                let tracks: { qualityIndex: number; height: number }[] = []
+                // dash.js has parsed the MPD at manifestLoaded, but its video tracks are not ready yet.
+                dash.on('streamInitialized', () => {
+                    if (!controlsTracks()) return
+                    tracks = dash.getBitrateInfoListFor('video')
+                    const qualities = tracks.map((track) => ({
+                        key: String(track.qualityIndex),
+                        label: `${track.height}P`
+                    }))
+                    player.store.setState({ qualities: qualities.length > 1 ? qualities : [] })
                 })
 
+                // A paused frame can resize before dash.js reports the switch on the next timeupdate.
+                // Only refresh the automatic label. The rendered event owns the public callback.
+                const syncPausedFrame = () => {
+                    const { video } = player
+                    if (!controlsTracks() || !video.paused || video.readyState < 2 || !video.videoHeight) return
+                    const { quality, activeQuality } = player.store.getState()
+                    if (quality !== 'auto' || tracks.length < 2) return
+                    const matches = tracks.filter((track) => track.height === video.videoHeight)
+                    if (matches.length !== 1) return
+                    const key = String(matches[0].qualityIndex)
+                    if (key !== activeQuality) player.store.setState({ activeQuality: key })
+                }
+                player.video.addEventListener('resize', syncPausedFrame)
+
                 dash.on('qualityChangeRendered', (event: { mediaType?: string; newQuality?: number }) => {
-                    if (signal.aborted || event.mediaType !== 'video' || event.newQuality === undefined) return
+                    if (!controlsTracks() || event.mediaType !== 'video' || event.newQuality === undefined) return
                     const activeKey = String(event.newQuality)
                     const { quality, qualities } = player.store.getState()
                     const label = qualities.find((item) => item.key === activeKey)?.label ?? activeKey
@@ -63,11 +86,16 @@ export const dashPlugin = definePlugin<DashConfig>({
 
                 return {
                     setQuality: (quality) => {
+                        if (!controlsTracks()) return
                         const auto = quality === 'auto'
                         dash.updateSettings({ streaming: { abr: { autoSwitchBitrate: { video: auto } } } })
-                        if (!auto) dash.setQualityFor('video', Number.parseInt(quality, 10))
+                        if (!auto) dash.setQualityFor('video', Number.parseInt(quality, 10), true)
                     },
-                    dispose: () => dash.reset()
+                    dispose: () => {
+                        disposed = true
+                        player.video.removeEventListener('resize', syncPausedFrame)
+                        dash.reset()
+                    }
                 }
             }
         })

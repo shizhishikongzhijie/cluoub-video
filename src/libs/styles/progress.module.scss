@@ -11,7 +11,8 @@ $thumb-scale: 1.5;
 .container {
   position: relative;
   width: 100%;
-  height: 20px; /* 点击热区高度 */
+  height: 24px;
+  margin-block: -2px; /* 扩大点击区，保持轨道与收起时的位置 */
   display: flex;
   align-items: center;
   cursor: pointer;
@@ -20,7 +21,7 @@ $thumb-scale: 1.5;
   z-index: 30; /* 确保在控制栏最上层 */
 
   /* 悬停交互 */
-  &:hover {
+  &:hover, &[data-seeking='true'] {
     .track { height: $h-hover; }
     .thumb { transform: scale($thumb-scale); opacity: 1; }
   }
@@ -78,6 +79,15 @@ $thumb-scale: 1.5;
   transition: transform 0.2s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.2s;
   z-index: 10;
 
+  &:not(:empty) {
+    display: grid;
+    place-content: center;
+    color: #fff;
+    background: transparent;
+    box-shadow: none;
+    pointer-events: none;
+  }
+
   /* 拖拽时一直显示 */
   .container:active & {
     transform: scale($thumb-scale);
@@ -88,7 +98,15 @@ $thumb-scale: 1.5;
 /* --- Tooltip (时间+预览图) --- */
 .tooltip {
   position: absolute;
-  bottom: 24px; /* 距离进度条上方 */
+  bottom: 27px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: center;
+  box-sizing: border-box;
+  column-gap: 8px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
   pointer-events: none;
 
   background: rgba(0, 0, 0, 0.85);
@@ -114,6 +132,7 @@ $thumb-scale: 1.5;
 }
 
 .thumbnailBox {
+  max-width: 100%;
   background-color: #000;
   background-size: cover;
   border-radius: 4px;
@@ -124,6 +143,7 @@ $thumb-scale: 1.5;
 /* 视频抽帧预览图 */
 .thumbnailImg {
   display: block;
+  max-width: 100%;
   width: 160px;
   height: 90px;
   object-fit: cover;
@@ -142,6 +162,12 @@ $thumb-scale: 1.5;
   text-shadow: 0 1px 2px rgba(0,0,0,0.5);
   line-height: 1;
   padding-bottom: 2px;
+}
+
+.delta {
+  color: rgba(255, 255, 255, 0.8);
+  font-size: 12px;
+  line-height: 16px;
 }
 
 @keyframes fadeIn {

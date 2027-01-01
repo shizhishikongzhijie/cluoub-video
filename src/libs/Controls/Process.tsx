@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 
+import { usePlayerIcons } from '../react/context'
 import styles from '../styles/progress.module.scss'
 import { createVideoThumbnailGrabber, type VideoThumbnailGrabber } from '../thumbnail/videoThumbnails'
 import type { ThumbnailConfig } from '../types'
@@ -23,6 +24,9 @@ interface ProgressProps {
 // 视频抽帧的节流间隔（毫秒）：seek 网络开销大，避免悬停时高频请求
 const VIDEO_THUMB_THROTTLE = 300
 
+// 百分比反算会令 29 秒变成 28.999999999999996，避免时间标签与差值相差一秒。
+const timelineSecond = (seconds: number) => Math.floor(seconds + 1e-8)
+
 const Progress: React.FC<ProgressProps> = ({
     progress,
     buffered = 0,
@@ -33,20 +37,24 @@ const Progress: React.FC<ProgressProps> = ({
     onSeek,
     onProgressChange
 }) => {
+    const { progressThumbIcon } = usePlayerIcons()
     const containerRef = useRef<HTMLDivElement>(null)
-    const isSeeking = useRef(false)
-    const [localProgress, setLocalProgress] = useState(progress)
-    const [hoverProgress, setHoverProgress] = useState(0)
-    const [hoverTime, setHoverTime] = useState(0)
-    const [isHovering, setIsHovering] = useState(false)
+    const activePointer = useRef<number | null>(null)
+    const [preview, setPreview] = useState<{ ratio: number; width: number; dragging: boolean } | null>(null)
+    const canSeek = Number.isFinite(duration) && duration > 0
+    const hoverProgress = (preview?.ratio ?? 0) * 100
+    const hoverTime = canSeek ? (preview?.ratio ?? 0) * duration : 0
+    const localProgress = preview?.dragging ? hoverProgress : progress
+    const targetSecond = timelineSecond(hoverTime)
+    const delta = targetSecond - timelineSecond((progress / 100) * duration)
 
     // 视频抽帧模式状态
     const grabberRef = useRef<VideoThumbnailGrabber | null>(null)
-    const lastThumbReqRef = useRef(0)
-    const [videoThumbUrl, setVideoThumbUrl] = useState<string | null>(null)
-
-    const isVideoThumb = thumbnail?.type === 'video'
-    const videoThumbSource = thumbnail?.type === 'video' ? thumbnail.source : undefined
+    const lastThumbReqRef = useRef(-Infinity)
+    const [frame, setFrame] = useState<{ second: number; url: string | null } | null>(null)
+    const thumbSource = thumbnail?.type === 'video' ? (thumbnail.source ?? source) : undefined
+    const thumbSecond = preview && canSeek ? targetSecond : null
+    const videoThumbUrl = frame?.second === thumbSecond ? frame.url : null
 
     // 单张缩略图尺寸（用于预览框与雪碧图偏移计算）
     const THUMB_W = 160
@@ -70,121 +78,109 @@ const Progress: React.FC<ProgressProps> = ({
         }
     }
 
-    // 同步外部进度（非拖拽时）
     useEffect(() => {
-        if (!isSeeking.current) setLocalProgress(progress)
-    }, [progress])
-
-    // 视频抽帧 grabber 生命周期：模式/源变化时重建
-    useEffect(() => {
-        if (!isVideoThumb) {
-            grabberRef.current?.dispose()
-            grabberRef.current = null
-            setVideoThumbUrl(null)
-            return
-        }
-        const src = videoThumbSource ?? source ?? ''
-        if (!src) return
-        grabberRef.current?.dispose()
-        grabberRef.current = createVideoThumbnailGrabber(src)
-        setVideoThumbUrl(null)
+        lastThumbReqRef.current = -Infinity
+        setFrame(null)
         return () => {
             grabberRef.current?.dispose()
             grabberRef.current = null
         }
-    }, [isVideoThumb, videoThumbSource, source])
+    }, [thumbSource])
 
-    // 节流请求视频抽帧
-    const requestVideoThumb = useCallback((time: number) => {
-        const grabber = grabberRef.current
-        if (!grabber) return
-        const now = Date.now()
-        if (now - lastThumbReqRef.current < VIDEO_THUMB_THROTTLE) return
-        lastThumbReqRef.current = now
-        grabber.getFrame(time).then((url) => {
-            // 仅当 grabber 未被重建时应用结果，避免串图
-            if (grabberRef.current === grabber) setVideoThumbUrl(url)
-        })
+    // 首次悬停再加载视频，快速划过时只补取最后停留的一帧。
+    useEffect(() => {
+        if (!thumbSource || thumbSecond === null) return
+        let active = true
+        const capture = () => {
+            const grabber = (grabberRef.current ??= createVideoThumbnailGrabber(thumbSource))
+            lastThumbReqRef.current = Date.now()
+            grabber.getFrame(thumbSecond).then((url) => {
+                if (active) setFrame({ second: thumbSecond, url })
+            })
+        }
+        const remaining = lastThumbReqRef.current + VIDEO_THUMB_THROTTLE - Date.now()
+        const timer = remaining > 0 ? window.setTimeout(capture, remaining) : undefined
+        if (timer === undefined) capture()
+        return () => {
+            active = false
+            window.clearTimeout(timer)
+        }
+    }, [thumbSource, thumbSecond])
+
+    const cancelSeek = useCallback(() => {
+        const pointerId = activePointer.current
+        activePointer.current = null
+        const bar = containerRef.current
+        if (pointerId !== null && bar?.hasPointerCapture(pointerId)) bar.releasePointerCapture(pointerId)
+        setPreview(null)
     }, [])
 
-    // --- 核心计算 ---
-    const calculate = useCallback(
-        (e: MouseEvent | TouchEvent | React.MouseEvent | React.TouchEvent) => {
-            if (!containerRef.current) return { percent: 0, time: 0, x: 0 }
-
-            const clientX = 'touches' in e ? e.touches[0].clientX : (e as any).clientX
-            const rect = containerRef.current.getBoundingClientRect()
-            const x = Math.max(0, Math.min(clientX - rect.left, rect.width))
-            const percent = (x / rect.width) * 100
-            const time = (percent / 100) * duration
-
-            return { percent, time, x }
-        },
-        [duration]
-    )
-
-    // 1. Mouse Move (Hover)
-    const handleMouseMove = (e: React.MouseEvent) => {
-        const { percent, time } = calculate(e)
-
-        if (isSeeking.current) {
-            setLocalProgress(percent)
-            onProgressChange?.(percent)
-        } else {
-            setHoverProgress(percent)
-            setHoverTime(time)
+    useEffect(() => {
+        const bar = containerRef.current
+        if (!bar) return
+        // 同一触摸不能再触发播放器容器上的滑动跳转或双击跳转。
+        const ownTouch = (event: TouchEvent) => event.stopPropagation()
+        const touchEvents = ['touchstart', 'touchmove', 'touchend'] as const
+        for (const name of touchEvents) bar.addEventListener(name, ownTouch, { passive: true })
+        const visibility = () => {
+            if (document.hidden) cancelSeek()
         }
-        if (isVideoThumb) requestVideoThumb(time)
+        window.addEventListener('blur', cancelSeek)
+        document.addEventListener('visibilitychange', visibility)
+        return () => {
+            for (const name of touchEvents) bar.removeEventListener(name, ownTouch)
+            window.removeEventListener('blur', cancelSeek)
+            document.removeEventListener('visibilitychange', visibility)
+            cancelSeek()
+        }
+    }, [cancelSeek, source, canSeek])
+
+    const position = (event: React.PointerEvent<HTMLDivElement>) => {
+        const { width, left } = event.currentTarget.getBoundingClientRect()
+        if (!canSeek || width <= 0) return
+        return { width, ratio: Math.max(0, Math.min((event.clientX - left) / width, 1)) }
     }
 
-    // 2. Mouse Down (Start Seek)
-    const handleMouseDown = (e: React.MouseEvent | React.TouchEvent) => {
-        isSeeking.current = true
-        const { percent } = calculate(e)
-        setLocalProgress(percent)
-        onProgressChange?.(percent)
-
-        document.addEventListener('mousemove', handleGlobalMove)
-        document.addEventListener('touchmove', handleGlobalMove)
-        document.addEventListener('mouseup', handleGlobalUp)
-        document.addEventListener('touchend', handleGlobalUp)
+    const updatePreview = (event: React.PointerEvent<HTMLDivElement>) => {
+        if (!event.isPrimary) return
+        const dragging = activePointer.current !== null
+        if (dragging ? activePointer.current !== event.pointerId : event.pointerType === 'touch') return
+        const point = position(event)
+        if (!point) return
+        setPreview({ ...point, dragging })
+        if (dragging) onProgressChange?.(point.ratio * 100)
     }
 
-    // 3. Global Move
-    const handleGlobalMove = useCallback(
-        (e: MouseEvent | TouchEvent) => {
-            if (!isSeeking.current) return
-            const { percent, time } = calculate(e)
-            setLocalProgress(percent)
-            onProgressChange?.(percent)
-            // 拖拽时也要更新 hover time
-            setHoverTime(time)
-            setHoverProgress(percent)
-            if (isVideoThumb) requestVideoThumb(time)
-        },
-        [calculate, onProgressChange, isVideoThumb, requestVideoThumb]
-    )
+    const startSeek = (event: React.PointerEvent<HTMLDivElement>) => {
+        if (!canSeek || !event.isPrimary || event.button !== 0 || activePointer.current !== null) return
+        event.currentTarget.setPointerCapture(event.pointerId)
+        activePointer.current = event.pointerId
+        updatePreview(event)
+    }
 
-    // 4. Global Up (End Seek)
-    const handleGlobalUp = useCallback(
-        (e: MouseEvent | TouchEvent) => {
-            if (!isSeeking.current) return
-            isSeeking.current = false
+    const finishSeek = (event: React.PointerEvent<HTMLDivElement>) => {
+        if (activePointer.current !== event.pointerId) return
+        const point = position(event)
+        cancelSeek()
+        if (point && event.isPrimary && event.button === 0) onSeek(point.ratio * duration)
+    }
 
-            const { time } = calculate(e)
-            onSeek(time)
-
-            document.removeEventListener('mousemove', handleGlobalMove)
-            document.removeEventListener('touchmove', handleGlobalMove)
-            document.removeEventListener('mouseup', handleGlobalUp)
-            document.removeEventListener('touchend', handleGlobalUp)
-        },
-        [calculate, onSeek, handleGlobalMove]
-    )
+    const cancelPointer = (event: React.PointerEvent<HTMLDivElement>) => {
+        if (activePointer.current === event.pointerId) cancelSeek()
+    }
 
     // 键盘操作：左右方向键 ±5s，Home/End 跳转首尾
     const handleKeyDown = (e: React.KeyboardEvent) => {
-        if (duration <= 0) return
+        if (e.key === 'Escape' && activePointer.current !== null) cancelSeek()
+        if (
+            !canSeek ||
+            activePointer.current !== null ||
+            e.altKey ||
+            e.ctrlKey ||
+            e.metaKey ||
+            e.nativeEvent.isComposing
+        )
+            return
         const current = (localProgress / 100) * duration
         let next: number | null = null
         switch (e.key) {
@@ -204,27 +200,17 @@ const Progress: React.FC<ProgressProps> = ({
                 return
         }
         e.preventDefault()
-        setLocalProgress((next / duration) * 100)
         onSeek(next)
     }
 
-    const currentTime = (localProgress / 100) * duration
+    const currentTime = canSeek ? (localProgress / 100) * duration : 0
 
     // 缩略图浮窗视口内钳位：左边缘限制在容器内，并让三角箭头始终指向悬停位置
-    const containerW = containerRef.current?.getBoundingClientRect().width ?? 0
-    const hoverX = containerW > 0 ? (hoverProgress / 100) * containerW : 0
-    // 浮窗宽度估算：有缩略图时按图片宽+内边距，否则按时间标签估算
-    const tooltipHalf = (thumbnail ? THUMB_W + 14 : 60) / 2
-    const clampedX =
-        containerW > 0
-            ? Math.min(Math.max(hoverX, tooltipHalf), Math.max(containerW - tooltipHalf, tooltipHalf))
-            : hoverX
-    const tooltipLeft = clampedX - tooltipHalf
-    // 三角箭头：水平钳位在浮窗「底部平直区」内（避开圆角），避免箭头与圆角间出现缝隙
-    const ARROW_HALF = 5 // 箭头半宽
-    const CORNER_RADIUS = 8 // 浮窗圆角
-    const tooltipW = thumbnail ? THUMB_W + 14 : 84 // 浮窗宽度估算
-    const arrowSafeMin = CORNER_RADIUS + ARROW_HALF
+    const containerW = preview?.width ?? 0
+    const hoverX = (preview?.ratio ?? 0) * containerW
+    const tooltipW = Math.min(containerW, thumbnail || duration >= 3600 ? THUMB_W + 14 : 138)
+    const tooltipLeft = Math.max(0, Math.min(hoverX - tooltipW / 2, containerW - tooltipW))
+    const arrowSafeMin = 13 // 8px 圆角 + 5px 箭头半宽
     const tooltipArrowLeft = Math.min(
         Math.max(hoverX - tooltipLeft, arrowSafeMin),
         Math.max(tooltipW - arrowSafeMin, arrowSafeMin)
@@ -238,18 +224,24 @@ const Progress: React.FC<ProgressProps> = ({
             tabIndex={0}
             aria-label="进度条"
             aria-valuemin={0}
-            aria-valuemax={Math.round(duration)}
+            aria-valuemax={canSeek ? Math.round(duration) : 0}
             aria-valuenow={Math.round(currentTime)}
-            aria-valuetext={`${formatTime(currentTime)} / ${formatTime(duration)}`}
+            aria-valuetext={
+                canSeek ? `${formatTime(timelineSecond(currentTime))} / ${formatTime(duration)}` : '暂无可用时长'
+            }
             onKeyDown={handleKeyDown}
-            onMouseMove={handleMouseMove}
-            onMouseEnter={() => setIsHovering(true)}
-            onMouseLeave={() => {
-                setIsHovering(false)
-                if (!isSeeking.current) setHoverProgress(0)
+            data-seeking={preview?.dragging || undefined}
+            aria-disabled={!canSeek}
+            onPointerEnter={updatePreview}
+            onPointerMove={updatePreview}
+            onPointerLeave={() => {
+                if (activePointer.current === null) setPreview(null)
             }}
-            onMouseDown={handleMouseDown}
-            onTouchStart={handleMouseDown}
+            onPointerDown={startSeek}
+            onPointerUp={finishSeek}
+            onPointerCancel={cancelPointer}
+            onLostPointerCapture={cancelPointer}
+            onBlur={cancelSeek}
         >
             <div className={styles.track}>
                 {/* 缓冲进度：有多段区间时分段渲染，否则回退到单段 */}
@@ -270,26 +262,33 @@ const Progress: React.FC<ProgressProps> = ({
                     className={styles.hoverTrack}
                     style={{
                         width: `${hoverProgress}%`,
-                        opacity: isHovering && !isSeeking.current ? 1 : 0
+                        opacity: preview && !preview.dragging ? 1 : 0
                     }}
                 />
 
                 {/* 当前播放进度 */}
                 <div className={styles.played} style={{ width: `${localProgress}%` }}>
-                    <div className={styles.thumb} />
+                    <div className={styles.thumb} aria-hidden="true">
+                        {progressThumbIcon}
+                    </div>
                 </div>
             </div>
 
             {/* 缩略图 Tooltip（浮窗位置与三角箭头均在视口内计算） */}
-            {(isHovering || isSeeking.current) && (
-                <div className={styles.tooltip} style={{ left: tooltipLeft }}>
+            {preview && canSeek && (
+                <div className={styles.tooltip} style={{ left: tooltipLeft, width: tooltipW }}>
                     {thumbnail &&
-                        (isVideoThumb ? (
+                        (thumbnail.type === 'video' ? (
                             videoThumbUrl && <img className={styles.thumbnailImg} src={videoThumbUrl} alt="" />
                         ) : (
                             <div className={styles.thumbnailBox} style={getThumbnailStyle()} />
                         ))}
-                    <div className={styles.timeLabel}>{formatTime(hoverTime)}</div>
+                    <div className={styles.timeLabel}>{formatTime(targetSecond)}</div>
+                    {delta !== 0 && (
+                        <span className={styles.delta}>
+                            {delta > 0 ? '快进' : '快退'} {formatTime(Math.abs(delta))}
+                        </span>
+                    )}
                     <div className={styles.tooltipArrow} style={{ left: tooltipArrowLeft }} />
                 </div>
             )}

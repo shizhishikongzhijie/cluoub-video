@@ -44,6 +44,10 @@ import { subtitlePlugin } from '@cluoub-design/cluoub-video/plugins/subtitle'
 
 新 `CluoubVideoProps` 没有 `[key: string]: any`。无效类型和未知插件配置字段会产生 `PluginError`，只禁用对应插件。
 
+### 自定义图标
+
+根入口及 `/react` 均可传入 `<CluoubVideo customIcons={icons} ... />`。在 `PlayerCustomIcons` 中按需提供 React 节点。原先覆盖控制栏内部 SVG 的样式可移除，按钮本身的事件和尺寸由播放器保留。画幅图标表示下一步目标，弹幕图标表示当前状态。全部字段见 [自定义播放器图标](../README.md#自定义播放器图标)。
+
 ## 插件 API
 
 Before:

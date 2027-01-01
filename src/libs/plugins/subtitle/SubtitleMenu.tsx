@@ -3,6 +3,7 @@ import { Check, ChevronDown } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useStore } from 'zustand'
 
+import { usePlayerIcons } from '../../react/context'
 import type { SubtitleTrack } from './index'
 import type { SubtitleAPI, SubtitleStyles } from './state'
 import styles from './styles.module.scss'
@@ -25,6 +26,7 @@ const TrackSelector = ({
     onChange: (index: number) => void
 }) => {
     const [open, setOpen] = useState(false)
+    const icons = usePlayerIcons()
     const boxRef = useRef<HTMLDivElement>(null)
 
     useEffect(() => {
@@ -55,7 +57,9 @@ const TrackSelector = ({
                 aria-label="选择字幕语言"
             >
                 <span>{selected ? `${selected.label} (${selected.lang})` : '选择字幕语言'}</span>
-                <ChevronDown size={14} className={styles.trackSelectChevron} />
+                <span className={styles.trackSelectChevron} aria-hidden="true">
+                    {icons.chevronDownIcon ?? <ChevronDown size={14} />}
+                </span>
             </button>
 
             {open && (
@@ -73,7 +77,7 @@ const TrackSelector = ({
                         >
                             <span>{t.label}</span>
                             <span className={styles.trackLang}>{t.lang}</span>
-                            {i === value && <Check size={14} />}
+                            {i === value && (icons.checkIcon ?? <Check size={14} />)}
                         </li>
                     ))}
                 </ul>

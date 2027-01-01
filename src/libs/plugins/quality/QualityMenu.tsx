@@ -1,7 +1,7 @@
-import { useState } from 'react'
 import { useStore } from 'zustand'
 
 import type { PlayerInstance } from '../../core/types'
+import { useControlMenu } from '../../hooks/useControlMenu'
 import styles from './styles.module.scss'
 
 /**
@@ -13,7 +13,7 @@ export const QualityMenu = ({ player, allowAuto = true }: { player: PlayerInstan
     const qualities = useStore(player.store, (s) => s.qualities)
     const quality = useStore(player.store, (s) => s.quality)
     const activeQuality = useStore(player.store, (s) => s.activeQuality)
-    const [isOpen, setIsOpen] = useState(false)
+    const menu = useControlMenu()
 
     // 当前实际生效档位的文案（用于 auto 模式下展示真实档位）
     const activeLabel = activeQuality === 'auto' ? '' : (qualities.find((q) => q.key === activeQuality)?.label ?? '')
@@ -28,19 +28,20 @@ export const QualityMenu = ({ player, allowAuto = true }: { player: PlayerInstan
 
     const select = (key: string) => {
         player.selectQuality(key)
-        setIsOpen(false)
+        menu.close()
     }
 
     return (
-        <div className={styles.qualityBox} onMouseEnter={() => setIsOpen(true)} onMouseLeave={() => setIsOpen(false)}>
-            <button className={styles.qualityBtn} aria-label="画质" aria-haspopup="menu" aria-expanded={isOpen}>
+        <div className={styles.qualityBox} {...menu.wrapper}>
+            <button className={styles.qualityBtn} aria-label="画质" aria-haspopup="menu" {...menu.button}>
                 {currentLabel}
             </button>
-            {isOpen && (
+            {menu.open && (
                 <div className={styles.qualityMenu} role="menu">
                     {allowAuto && (
                         <button
                             role="menuitemradio"
+                            tabIndex={-1}
                             aria-checked={quality === 'auto'}
                             className={`${styles.qualityItem} ${quality === 'auto' ? styles.qualityActive : ''}`}
                             onClick={() => select('auto')}
@@ -52,6 +53,7 @@ export const QualityMenu = ({ player, allowAuto = true }: { player: PlayerInstan
                         <button
                             key={q.key}
                             role="menuitemradio"
+                            tabIndex={-1}
                             aria-checked={quality === q.key}
                             className={`${styles.qualityItem} ${quality === q.key ? styles.qualityActive : ''}`}
                             onClick={() => select(q.key)}

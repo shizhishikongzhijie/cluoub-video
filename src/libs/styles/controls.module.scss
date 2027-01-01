@@ -105,6 +105,45 @@ $primary: var(--cluoub-accent, var(--theme-color, var(--color-primary, #35ddd8))
   }
 }
 
+.screenHint {
+  position: absolute;
+  bottom: calc(100% + 32px); /* 进度条热区上方留 6px */
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: rgba(28, 28, 30, 0.95);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 18px;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+
+  button:last-child > & {
+    left: auto;
+    right: 0;
+    transform: none;
+  }
+
+  &[data-visible='true'] {
+    opacity: 1;
+  }
+
+  .progressWrap:hover ~ .buttonsRow & {
+    visibility: hidden;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    transition: opacity 100ms ease;
+
+    button:not(:focus-visible) > &[data-visible='true'] {
+      transition-delay: 160ms;
+    }
+  }
+}
+
 /* 时间显示 */
 .timeDisplay {
   font-size: 13px;

@@ -261,6 +261,35 @@ danmu?.send('你好', { mode: 'top', color: '#35ddd8' })
 
 默认值与 0.1 视觉保持一致，并补齐 `focus-visible`、禁用态、390px 窄屏和 `prefers-reduced-motion`。
 
+### 自定义播放器图标
+
+给 `CluoubVideo` 传入 `customIcons` 可逐项替换图形。每个播放器独立配置，更新图标不会重建视频元素。播放器继续处理点击、键盘、禁用态和提示文字。建议使用 `aria-hidden="true"` 和 `currentColor` 的 SVG，避免嵌套交互元素。
+
+```tsx
+import { CluoubVideo, type PlayerCustomIcons } from '@cluoub-design/cluoub-video/react'
+import { PlayIcon, PauseIcon } from './icons'
+
+const icons = {
+  playIcon: <PlayIcon aria-hidden="true" />,
+  pauseIcon: <PauseIcon aria-hidden="true" />
+} satisfies PlayerCustomIcons
+
+export const Movie = () => <CluoubVideo source="/movie.mp4" customIcons={icons} />
+```
+
+| 位置 | 可选字段 |
+| --- | --- |
+| 播放与选集 | `playIcon`、`pauseIcon`、`replayIcon`、`previousIcon`、`nextIcon` |
+| 音量 | `volumeIcon`、`volumeLowIcon`（低于 50%）、`mutedIcon`（含音量为零） |
+| 画中画和全屏 | `pipIcon`、`exitPipIcon`、`fullscreenIcon`、`exitFullscreenIcon` |
+| 画幅（点击后切换到的模式） | `wideScreenIcon`、`smallScreenIcon`、`normalScreenIcon` |
+| 进度和设置 | `progressThumbIcon`、`settingsIcon`、`loopIcon` |
+| 弹幕（当前状态）与发送 | `danmuOnIcon`、`danmuOffIcon`、`sendIcon` |
+| 字幕与语言选择 | `subtitleIcon`、`chevronDownIcon`、`checkIcon` |
+| 截图与录制 | `screenshotIcon`、`recordIcon`、`stopRecordingIcon` |
+
+未指定时保留默认图形。重播、低音量、退出画中画和停止录制优先复用自定义的播放、音量、画中画和录制图标。控制栏 SVG 为 20px，进度滑块建议 12px，悬停或拖动时放大至 1.5 倍。插件图标随对应插件显示。独立渲染的 `DanmuBar` 和自定义视图的 `PlayerProvider` 也接受 `customIcons`，插槽内可用 `usePlayerIcons()` 读取当前配置。
+
 ## 0.3 beta 兼容层
 
 根入口是临时的 0.1 兼容 facade。它仍支持：
