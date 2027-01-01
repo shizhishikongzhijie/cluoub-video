@@ -6,7 +6,7 @@
 
 Cluoub Video Player 是一个面向现代 Web 应用的视频播放器 SDK。它以轻量 Headless Core 为基础，将默认 React UI、字幕、流媒体、弹幕和截图能力拆分为独立入口，通过统一的播放器实例、插件运行时和 Slot API 按需组合功能。
 
-当前代码版本：`0.3.0-beta.3`。代码、Demo 构建和 Pages 部署配置已完成；公开 Demo 地址以实际部署结果为准。
+当前代码版本：`0.3.0-beta.4`。代码、Demo 构建和 Pages 部署配置已完成；公开 Demo 地址以实际部署结果为准。
 
 ## 为什么是 Cluoub Video Player？
 
@@ -42,9 +42,9 @@ Cluoub Video Player 是一个面向现代 Web 应用的视频播放器 SDK。它
 ## 安装
 
 ```bash
-npm install @cluoub-design/cluoub-video@0.3.0-beta.3
+npm install @cluoub-design/cluoub-video@0.3.0-beta.4
 # 或
-pnpm add @cluoub-design/cluoub-video@0.3.0-beta.3
+pnpm add @cluoub-design/cluoub-video@0.3.0-beta.4
 ```
 
 `react` / `react-dom` 是 React 入口的 peer dependencies。`dashjs`、`hls.js`、`libjass` 是对应插件的可选 peer dependencies。
@@ -260,6 +260,12 @@ danmu?.send('你好', { mode: 'top', color: '#35ddd8' })
 ```
 
 默认值与 0.1 视觉保持一致，并补齐 `focus-visible`、禁用态、390px 窄屏和 `prefers-reduced-motion`。
+
+### 手机触控与宿主全屏
+
+在视频画面上横滑定位，同侧双击快退或快进 10 秒。普通模式下纵滑滚动页面，进入全屏后纵滑调整音量。控制栏和插件面板使用自己的点击与滚动事件。
+
+当页面需要将播放器外层的弹幕设置、连播提示等一起全屏时，可以向 React 组件传入 `fullscreen={{ active, toggle }}`。宿主负责在用户操作中发起全屏、处理方向与退出事件，并将实际状态传回 `active`。默认按钮、鼠标双击、F 快捷键和组件 ref 的全屏操作统一调用 `toggle`。省略该属性时使用播放器自己的容器全屏。用 `controls.fullscreen` 单独决定是否显示按钮。
 
 ### 自定义播放器图标
 

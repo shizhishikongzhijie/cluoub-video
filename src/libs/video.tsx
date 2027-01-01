@@ -1,5 +1,5 @@
 import classNames from 'classnames'
-import type { CSSProperties, RefObject } from 'react'
+import type { CSSProperties, PointerEvent, RefObject } from 'react'
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import { useStore } from 'zustand'
 
@@ -8,7 +8,6 @@ import type { PlayerInstance } from './core/types' // 引入类型
 // 引入类型
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts'
 import { usePlayer } from './hooks/usePlayer'
-import type { GestureFeedback } from './hooks/useTouchGestures'
 import { useTouchGestures } from './hooks/useTouchGestures'
 import { Layers } from './Layers'
 import { getLegacyDanmuApi } from './plugins/danmu/state'
@@ -84,43 +83,80 @@ function useControlVisibility(isPlaying: boolean, containerRef: RefObject<HTMLDi
         return () => clearTimeout(timer.current)
     }, [wake])
 
-    return { layer, wake, hide, visible: pinned || visible, setOverControls }
+    const touch = useRef(false)
+    const startTouch = () => {
+        touch.current = true
+        setKeyboardFocus(false)
+        setOverControls(false)
+    }
+    const trackPointer = (event: PointerEvent) => {
+        touch.current = event.pointerType === 'touch'
+    }
+    return { layer, wake, hide, visible: pinned || visible, setOverControls, touch, startTouch, trackPointer }
 }
 
 // --- 子组件：PlayerUI (只有当 player 存在时才渲染) ---
 const PlayerUI = ({
     player,
     containerRef,
-    feedback,
+    fullscreen,
     controls,
     thumbnail
 }: {
     player: PlayerInstance
     containerRef: RefObject<HTMLDivElement | null>
-    feedback: GestureFeedback | null
+    fullscreen: CluoubVideoProps['fullscreen']
     controls: CluoubVideoProps['controls']
     thumbnail: CluoubVideoProps['thumbnail']
 }) => {
     // 现在这里可以放心使用 useStore 了，因为 player 肯定不为 null
     const isPlaying = useStore(player.store, (s) => s.isPlaying)
     const isWaiting = useStore(player.store, (s) => s.isWaiting)
-    const { layer, wake, hide, visible, setOverControls } = useControlVisibility(isPlaying, containerRef)
-    const seekHint = useKeyboardShortcuts(containerRef, player, wake)
+    const { layer, wake, hide, visible, setOverControls, touch, startTouch, trackPointer } = useControlVisibility(
+        isPlaying,
+        containerRef
+    )
+    const nativeFullscreen = useStore(player.store, (s) => s.isFullscreen)
+    const isFullscreen = fullscreen?.active ?? nativeFullscreen
+    const seekHint = useKeyboardShortcuts(containerRef, player, wake, fullscreen?.toggle, touch)
+    const { feedback, surface } = useTouchGestures(player, isFullscreen, () => {
+        if (!isPlaying) player.togglePlay()
+        else if (visible) hide()
+        else wake()
+    })
 
     return (
         <div
             className={classNames(styles.playerRoot, {
                 [styles.hideCursor]: !visible
             })}
-            onMouseEnter={wake}
-            onMouseMove={wake}
-            onMouseLeave={hide}
+            data-controls-visible={visible}
+            data-fullscreen={isFullscreen || undefined}
+            onTouchStartCapture={startTouch}
+            onPointerOverCapture={trackPointer}
+            onPointerDownCapture={trackPointer}
+            onPointerMoveCapture={trackPointer}
+            onMouseEnter={() => {
+                if (!touch.current) wake()
+            }}
+            onMouseMove={() => {
+                if (!touch.current) wake()
+            }}
+            onMouseLeave={() => {
+                if (!touch.current) hide()
+            }}
         >
             {/* 点击播放/暂停、双击全屏的交互热区（位于视频之上、控制栏之下） */}
             <div
+                ref={surface}
                 className={styles.clickCatcher}
-                onClick={() => player.togglePlay()}
-                onDoubleClick={() => player.toggleFullscreen()}
+                style={{ touchAction: isFullscreen ? 'none' : 'pan-y pinch-zoom' }}
+                onClick={() => {
+                    if (!touch.current) player.togglePlay()
+                }}
+                onDoubleClick={() => {
+                    if (!touch.current) (fullscreen?.toggle ?? player.toggleFullscreen)()
+                }}
             />
 
             {/* 缓冲 Loading 指示 */}
@@ -151,10 +187,12 @@ const PlayerUI = ({
                 className={classNames(controlsStyles.controlsLayer, {
                     [controlsStyles.visible]: visible
                 })}
-                onMouseEnter={() => setOverControls(true)}
+                onMouseEnter={() => {
+                    if (!touch.current) setOverControls(true)
+                }}
                 onMouseLeave={() => setOverControls(false)}
             >
-                <Controls player={player} controls={controls} thumbnail={thumbnail} />
+                <Controls player={player} controls={controls} thumbnail={thumbnail} fullscreen={fullscreen} />
             </div>
         </div>
     )
@@ -178,14 +216,12 @@ export const CluoubVideo = forwardRef<VideoRef, CluoubVideoProps>((props, ref) =
     const [viewStore] = useState(createPlayerViewStore)
 
     // 1. 初始化 Headless Core；DOM 挂载由 PlayerRoot 负责。
-    const { customIcons, ...playerProps } = props
+    const { customIcons, fullscreen, ...playerProps } = props
+    const toggleFullscreen = fullscreen?.toggle
     const player = usePlayer(playerProps)
 
     // 2. 默认视图状态属于 React 层，不进入 Headless Core 的媒体状态。
     const screenMode = useStore(viewStore, (state) => state.screenMode)
-
-    // 2.5 移动端触摸手势
-    const { feedback } = useTouchGestures(containerRef, player)
 
     // 3. 暴露命令式 API
     useImperativeHandle(
@@ -197,7 +233,10 @@ export const CluoubVideo = forwardRef<VideoRef, CluoubVideoProps>((props, ref) =
             seek: (time: number) => player?.seek(time),
             setVolume: (vol: number) => player?.setVolume(vol),
             toggleMute: () => player?.toggleMute(),
-            toggleFullscreen: () => player?.toggleFullscreen(),
+            toggleFullscreen: () => {
+                if (toggleFullscreen) toggleFullscreen()
+                else player?.toggleFullscreen()
+            },
             setPlaybackRate: (rate: number) => player?.setPlaybackRate(rate),
             togglePip: () => player?.togglePip() ?? Promise.resolve(),
             setScreenMode: (screenMode) => viewStore.setState({ screenMode }),
@@ -219,7 +258,7 @@ export const CluoubVideo = forwardRef<VideoRef, CluoubVideoProps>((props, ref) =
             getPlayer: () => player,
             getDanmu: () => (player ? getLegacyDanmuApi(player) : undefined)
         }),
-        [player, viewStore]
+        [player, viewStore, toggleFullscreen]
     )
 
     // 4. 将尺寸/比例等 props 应用到容器
@@ -264,7 +303,7 @@ export const CluoubVideo = forwardRef<VideoRef, CluoubVideoProps>((props, ref) =
                     <PlayerUI
                         player={player}
                         containerRef={containerRef}
-                        feedback={feedback}
+                        fullscreen={fullscreen}
                         controls={props.controls}
                         thumbnail={props.thumbnail}
                     />

@@ -69,6 +69,22 @@ describe('Controls 交互', () => {
         expect(player.toggleFullscreen).toHaveBeenCalledOnce()
     })
 
+    it('由宿主管理全屏时使用宿主状态和切换动作', () => {
+        const player = createMockPlayer()
+        const toggle = vi.fn()
+        const view = (active: boolean) => (
+            <PlayerProvider player={player}>
+                <Controls player={player} fullscreen={{ active, toggle }} />
+            </PlayerProvider>
+        )
+        const { rerender } = render(view(false))
+        fireEvent.click(screen.getByLabelText('全屏'))
+        rerender(view(true))
+        fireEvent.click(screen.getByLabelText('退出全屏'))
+        expect(toggle).toHaveBeenCalledTimes(2)
+        expect(player.toggleFullscreen).not.toHaveBeenCalled()
+    })
+
     it('全屏图标随状态切换：进入全屏后显示退出图标', () => {
         const player = createMockPlayer()
         renderControls(player)
